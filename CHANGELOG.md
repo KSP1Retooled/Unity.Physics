@@ -4,6 +4,13 @@ uid: changelog
 
 # Changelog
 
+## Unreleased
+A static collider that was created or enabled far from the origin is now placed precisely after the floating origin
+brings it close. Before, the backend kept the collider's body where the collider was created and stored the collider's
+offset from it in float. At 1e9 m and farther, the collider kept the rounding of that far position, which can be
+kilometres. Rays missed it, and KSC buildings stopped highlighting after a switch to a vessel at Eeloo's distance. A
+static body with one collider now moves to that collider.
+
 ## 0.1.6
 DLC rotors spin and stay attached. A drive whose spring is negligible next to its damper, as on KSP's rotors, now
 builds a velocity motor. Before, it aimed a position motor at a target so far away that the rotor stayed at 0 rad/s.

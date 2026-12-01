@@ -11,6 +11,8 @@ namespace KSP.Retooled.Physics.Tests.Conformance.Queries
     public class StaticShiftConformanceTests : PhysicsScene
     {
         private static readonly Vector3 Far = new Vector3(3000.0f, 0.0f, -2000.0f);
+        // Clear of the scenery tiles.
+        private static readonly Vector3 Home = Far + new Vector3(-60.0f, 0.0f, 0.0f);
         private static readonly Vector3 Shift = new Vector3(5.0f, 0.25f, -3.0f);
 
         private GameObject scenery;
@@ -123,6 +125,137 @@ namespace KSP.Retooled.Physics.Tests.Conformance.Queries
             Vector3 above = Far + new Vector3(0.0f, 5.0f, 0.0f);
             Assert.That(UnityEngine.Physics.Raycast(above, Vector3.down, 10.0f, 1 << 8), Is.True);
             Assert.That(UnityEngine.Physics.Raycast(above, Vector3.down, 10.0f, ~(1 << 8)), Is.False);
+        }
+
+        // Scenery on a planet far from the active vessel is far from the origin until a floating origin shift brings it
+        // close.
+        [Test]
+        public void AStaticMadeFarAwayIsFoundWhereAShiftBringsIt([Values(1e9f, 1e11f)] float distance)
+        {
+            GameObject block = Box(new Vector3(distance, 0.3f * distance, -0.7f * distance), new Vector3(4.0f, 1.0f, 4.0f));
+            Simulate(2);
+
+            block.transform.position = Far;
+            Simulate(2);
+
+            Assert.That(UnityEngine.Physics.Raycast(Far + new Vector3(1.5f, 5.0f, 1.5f), Vector3.down, out RaycastHit hit, 10.0f), Is.True);
+            Assert.That(hit.collider.gameObject, Is.SameAs(block));
+            AssertVector(Far + new Vector3(1.5f, 0.5f, 1.5f), hit.point, 0.01f, "hit point");
+        }
+
+        [Test]
+        public void AStaticEnabledFarAwayIsFoundWhereAShiftBringsIt([Values(1e9f, 1e11f)] float distance)
+        {
+            GameObject block = Box(Far, new Vector3(4.0f, 1.0f, 4.0f));
+            Simulate(2);
+
+            block.SetActive(false);
+            Simulate(1);
+            block.transform.position = new Vector3(distance, 0.3f * distance, -0.7f * distance);
+            block.SetActive(true);
+            Simulate(2);
+
+            block.transform.position = Far;
+            Simulate(2);
+
+            Assert.That(UnityEngine.Physics.Raycast(Far + new Vector3(1.5f, 5.0f, 1.5f), Vector3.down, out RaycastHit hit, 10.0f), Is.True);
+            Assert.That(hit.collider.gameObject, Is.SameAs(block));
+        }
+
+        // A building can have several colliders on one game object.
+        [Test]
+        public void AStaticWithTwoCollidersMadeFarAwayIsFoundWhereAShiftBringsIt([Values(1e9f, 1e11f)] float distance)
+        {
+            GameObject building = TwoBoxBuilding(new Vector3(distance, 0.3f * distance, -0.7f * distance));
+            Simulate(2);
+
+            building.transform.position = Home;
+            Simulate(2);
+
+            AssertBothBoxesFound(building);
+        }
+
+        [Test]
+        public void AStaticWithTwoCollidersEnabledFarAwayIsFoundWhereAShiftBringsIt([Values(1e9f, 1e11f)] float distance)
+        {
+            GameObject building = TwoBoxBuilding(Home);
+            Simulate(2);
+
+            building.SetActive(false);
+            Simulate(1);
+            building.transform.position = new Vector3(distance, 0.3f * distance, -0.7f * distance);
+            building.SetActive(true);
+            Simulate(2);
+
+            building.transform.position = Home;
+            Simulate(2);
+
+            AssertBothBoxesFound(building);
+        }
+
+        // After a static body with several shapes comes home, each shape still moves with its own transform.
+        [Test]
+        public void AStaticWithTwoCollidersKeepsShiftingAfterComingHome()
+        {
+            GameObject building = TwoBoxBuilding(new Vector3(1e10f, 3e9f, -7e9f));
+            Simulate(2);
+
+            building.transform.position = Home;
+            Simulate(2);
+            for (int i = 0; i < 20; i++)
+            {
+                building.transform.position += Shift;
+                Simulate(1);
+                AssertBothBoxesFound(building);
+            }
+        }
+
+        // KSC buildings collide with their meshes.
+        [Test]
+        public void AStaticMeshMadeFarAwayIsFoundWhereAShiftBringsIt([Values(1e9f, 1e11f)] float distance)
+        {
+            GameObject building = Track(new GameObject("mesh building"));
+            building.transform.position = new Vector3(distance, 0.3f * distance, -0.7f * distance);
+            Mesh cube = Track(GameObject.CreatePrimitive(PrimitiveType.Cube)).GetComponent<MeshFilter>().sharedMesh;
+            MeshCollider collider = building.AddComponent<MeshCollider>();
+            collider.sharedMesh = cube;
+            building.transform.localScale = new Vector3(4.0f, 1.0f, 4.0f);
+            Simulate(2);
+
+            building.transform.position = Home;
+            Simulate(2);
+
+            Assert.That(UnityEngine.Physics.Raycast(Home + new Vector3(1.5f, 5.0f, 1.5f), Vector3.down, out RaycastHit hit, 10.0f), Is.True);
+            Assert.That(hit.collider.gameObject, Is.SameAs(building));
+            AssertVector(Home + new Vector3(1.5f, 0.5f, 1.5f), hit.point, 0.01f, "hit point");
+        }
+
+        private GameObject TwoBoxBuilding(Vector3 position)
+        {
+            GameObject building = Track(new GameObject("building"));
+            building.transform.position = position;
+            BoxCollider left = building.AddComponent<BoxCollider>();
+            left.center = new Vector3(-6.0f, 0.0f, 0.0f);
+            left.size = new Vector3(4.0f, 1.0f, 4.0f);
+            BoxCollider right = building.AddComponent<BoxCollider>();
+            right.center = new Vector3(6.0f, 0.0f, 0.0f);
+            right.size = new Vector3(4.0f, 1.0f, 4.0f);
+            return building;
+        }
+
+        private static void AssertBothBoxesFound(GameObject building)
+        {
+            Vector3 centre = building.transform.position;
+            foreach (float side in new[] { -6.0f, 6.0f })
+            {
+                Vector3 above = centre + new Vector3(side + 1.5f, 5.0f, 1.5f);
+                Assert.That(UnityEngine.Physics.Raycast(above, Vector3.down, out RaycastHit hit, 10.0f), Is.True, $"box at {side}");
+                Assert.That(hit.collider.gameObject, Is.SameAs(building), $"box at {side}");
+                AssertVector(above + new Vector3(0.0f, -4.5f, 0.0f), hit.point, 0.01f, $"hit point on box at {side}");
+            }
+
+            bool gap = UnityEngine.Physics.Raycast(centre + new Vector3(0.0f, 5.0f, 0.0f), Vector3.down, out RaycastHit stray, 10.0f);
+            Assert.That(gap, Is.False, gap ? $"the gap: hit {stray.collider} at {stray.point - centre:F3}, normal {stray.normal:F3}, distance {stray.distance}" : "the gap");
         }
 
         [Test]
