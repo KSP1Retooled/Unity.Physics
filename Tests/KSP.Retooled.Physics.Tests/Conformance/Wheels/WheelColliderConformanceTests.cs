@@ -115,6 +115,143 @@ namespace KSP.Retooled.Physics.Tests.Conformance.Wheels
             Assert.That(fastestUp, Is.LessThan(1.0f));
         }
 
+        /// <summary>A flat 20 m square mesh at height zero, facing up, like a patch of the game's terrain.</summary>
+        private GameObject MeshGround()
+        {
+            var mesh = new Mesh
+            {
+                vertices = new[] { new Vector3(-10.0f, 0.0f, -10.0f), new Vector3(-10.0f, 0.0f, 10.0f), new Vector3(10.0f, 0.0f, 10.0f), new Vector3(10.0f, 0.0f, -10.0f) },
+                triangles = new[] { 0, 1, 2, 0, 2, 3 },
+            };
+            mesh.RecalculateNormals();
+            GameObject ground = Track(new GameObject("mesh ground"));
+            ground.AddComponent<MeshCollider>().sharedMesh = mesh;
+            return ground;
+        }
+
+        // depth is how far the wheel centre at full compression starts below the mesh, in wheel radii.
+        [TestCase(0.4f, true)]
+        [TestCase(0.9f, true)]
+        [TestCase(1.05f, false)]
+        [TestCase(1.4f, false)]
+        public void AWheelSunkBelowAMeshFindsItWithinOneRadius(float depth, bool found)
+        {
+            // In Unity, the wheel's centre setting is where the wheel sits at full compression. PhysX starts the
+            // suspension ray at the top of the tyre in that position. So PhysX still finds a mesh above the wheel
+            // centre, if the mesh is less than one radius above it. Deeper than that, the ray starts under the mesh
+            // and misses it. Landing legs on a reloaded vessel can start below the terrain like this (game issue 509).
+            MeshGround();
+            Rigidbody body = Chassis(new Vector3(0.0f, 1.0f - depth * Radius, 0.0f), 100.0f);
+            WheelCollider wheel = Wheel(body, new Vector3(0.0f, -1.0f, 0.0f));
+            UnityEngine.Physics.SyncTransforms();
+
+            Simulate();
+            Assert.That(wheel.isGrounded, Is.EqualTo(found));
+
+            Simulate(99);
+            if (found)
+            {
+                // The stop lifts the body out, and the spring then holds it at the same height as in PhysX.
+                Assert.IsTrue(wheel.isGrounded);
+                Assert.That(body.position.y, Is.EqualTo(1.648f).Within(0.01f));
+            }
+            else
+            {
+                // The body falls until its box rests on the mesh.
+                Assert.IsFalse(wheel.isGrounded);
+                Assert.That(body.position.y, Is.EqualTo(0.2f).Within(0.01f));
+            }
+        }
+
+        [TestCase(4000.0f, 9.81f, true)]
+        [TestCase(4000.0f, 1.13f, true)]
+        [TestCase(8000.0f, 9.81f, false)]
+        public void AHeavyPodStandsOnTheStopsOfLightLegs(float podMass, float gravity, bool mesh)
+        {
+            // After a vessel reloads, the game's landing legs have springs that carry only the legs' own weight (game
+            // issue 509). VPWheelCollider sets that floor when the game's spring rate is zero. Each leg's suspension
+            // then bottoms out, and the leg's stop has to carry a quarter of the pod. The legs and wheel match the
+            // smallest stock leg, the LT-05. PhysX lets these wheels sink 4 to 7 cm into the ground at Kerbin's
+            // gravity, so this check is for the Retooled backend only.
+            Assume.That(BackendInfo.IsRetooled);
+            const float legMass = 55.0f;
+            const float legRadius = 0.1f;
+            const float legTravel = 0.8f;
+            const float wheelBelowLeg = 0.5f;
+            Vector3 previousGravity = UnityEngine.Physics.gravity;
+            UnityEngine.Physics.gravity = new Vector3(0.0f, -gravity, 0.0f);
+            try
+            {
+                if (mesh)
+                {
+                    MeshGround();
+                }
+                else
+                {
+                    Ground();
+                }
+
+                GameObject podObject = Track(new GameObject("pod"));
+                podObject.transform.position = new Vector3(0.0f, 1.2f, 0.0f);
+                podObject.AddComponent<BoxCollider>().size = new Vector3(1.5f, 1.0f, 1.5f);
+                Rigidbody pod = podObject.AddComponent<Rigidbody>();
+                pod.mass = podMass;
+
+                var legs = new Rigidbody[4];
+                var wheels = new WheelCollider[4];
+                for (int i = 0; i < 4; i++)
+                {
+                    GameObject legObject = Track(new GameObject("leg"));
+                    // The wheel centre at full compression starts a radius above the ground, touching it.
+                    legObject.transform.position = new Vector3(i % 2 == 0 ? -1.2f : 1.2f, legRadius + wheelBelowLeg, i < 2 ? -1.2f : 1.2f);
+                    legObject.AddComponent<BoxCollider>().size = new Vector3(0.2f, 0.2f, 0.2f);
+                    Rigidbody leg = legObject.AddComponent<Rigidbody>();
+                    leg.mass = legMass;
+                    legs[i] = leg;
+
+                    ConfigurableJoint joint = legObject.AddComponent<ConfigurableJoint>();
+                    joint.connectedBody = pod;
+                    joint.xMotion = joint.yMotion = joint.zMotion = ConfigurableJointMotion.Locked;
+                    joint.angularXMotion = joint.angularYMotion = joint.angularZMotion = ConfigurableJointMotion.Locked;
+
+                    GameObject holder = Track(new GameObject("wheel"));
+                    holder.transform.SetParent(legObject.transform, false);
+                    holder.transform.localPosition = new Vector3(0.0f, -wheelBelowLeg, 0.0f);
+                    WheelCollider wheel = holder.AddComponent<WheelCollider>();
+                    wheel.radius = legRadius;
+                    wheel.suspensionDistance = legTravel;
+                    wheel.suspensionSpring = new JointSpring { spring = legMass * gravity / legTravel, damper = 0.1f, targetPosition = 1.0f };
+                    WheelFrictionCurve forward = wheel.forwardFriction;
+                    forward.stiffness = 0.0f;
+                    wheel.forwardFriction = forward;
+                    WheelFrictionCurve sideways = wheel.sidewaysFriction;
+                    sideways.stiffness = 0.0f;
+                    wheel.sidewaysFriction = sideways;
+                    wheels[i] = wheel;
+                }
+
+                UnityEngine.Physics.SyncTransforms();
+                float deepest = 0.0f;
+                for (int step = 0; step < 150; step++)
+                {
+                    Simulate();
+                    for (int i = 0; i < 4; i++)
+                    {
+                        Assert.IsTrue(wheels[i].isGrounded);
+                        deepest = Mathf.Max(deepest, legRadius - (legs[i].position.y - wheelBelowLeg));
+                    }
+                }
+
+                // The stops hold each wheel within a centimetre of the ground surface.
+                Assert.That(deepest, Is.LessThan(0.01f));
+                Assert.That(pod.linearVelocity.magnitude, Is.LessThan(0.01f));
+            }
+            finally
+            {
+                UnityEngine.Physics.gravity = previousGravity;
+            }
+        }
+
         [Test]
         public void AWheelReportsTheGroundUnderIt()
         {

@@ -123,7 +123,13 @@ namespace Unity.Physics.Dynamics.Vehicles
                 ref WheelSuspension suspension = ref wheel->suspension;
                 float radius = wheel->wheel.radius;
                 float3 top = centreOfMass + math.rotate(pose.rot, wheel->centreOffset) + up * suspension.maxCompression;
-                float length = suspension.maxCompression + suspension.maxDroop + radius;
+
+                // The ray starts at the top of the tyre at full compression, as in PhysX, and ends at the bottom of the
+                // tyre at full droop. Starting a radius above the wheel centre lets a wheel that has sunk below the
+                // ground, by less than its radius, still find the ground. A ray that starts under a mesh misses it,
+                // because the collector rejects backfaces.
+                float3 start = top + up * radius;
+                float length = suspension.maxCompression + suspension.maxDroop + 2.0f * radius;
 
                 // The wheel has no shape of its own, so its collision group comes from a lookup by its collider's id.
                 ulong engineId = wheel->userData != null ? *(ulong*)((byte*)wheel->userData + Globals->engineObjectIdOffset) : 0;
@@ -132,8 +138,8 @@ namespace Unity.Physics.Dynamics.Vehicles
                     wheel->filterIds >> 16, groupRecord, -up);
                 Collision.CastRay(new RaycastInput
                 {
-                    Start = top,
-                    End = top - up * length,
+                    Start = start,
+                    End = start - up * length,
                     Filter = new CollisionFilter { BelongsTo = uint.MaxValue, CollidesWith = wheel->collidesWith },
                 }, ref collector);
 
@@ -149,7 +155,7 @@ namespace Unity.Physics.Dynamics.Vehicles
                 }
 
                 RaycastHit hit = collector.Closest;
-                float reach = suspension.maxCompression - (hit.Fraction * length - radius);
+                float reach = suspension.maxCompression - (hit.Fraction * length - 2.0f * radius);
                 float jounce = math.clamp(reach, -suspension.maxDroop, suspension.maxCompression);
                 // Measure pre-step ground-normal velocity for damping; jounce differences would include solver
                 // corrections.
