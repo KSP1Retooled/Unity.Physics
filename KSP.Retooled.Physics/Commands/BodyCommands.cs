@@ -390,10 +390,42 @@ namespace KSP.Retooled.Physics.Commands
         }
 
         /// <summary>
+        /// Store a static shape's world-space pose. When the shape is the only one on its body, move the body to the
+        /// shape and keep the shape at the body's origin. Return whether the body moved.
+        /// <para>
+        /// Unity places a static body once, where its collider is created, and afterwards sends only the collider's
+        /// world pose. A body that stayed there would hold the shape at an offset as large as the distance the collider
+        /// has moved since, in float precision. A collider created far from the origin would keep the rounding of that
+        /// far position after a floating origin shift brought it close: at 1e10 m, that is hundreds of metres.
+        /// </para>
+        /// </summary>
+        internal static bool PlaceStaticShape(BodyData* body, ShapeData* shape, float3 worldPosition, quaternion worldRotation)
+        {
+            bool sole = body->shapeCount == 0 || (body->shapeCount == 1 && body->shapes[0] == shape);
+            if (!sole)
+            {
+                StoreStaticShapePose(shape, body, worldPosition, worldRotation);
+                return false;
+            }
+
+            shape->localPosition = float3.zero;
+            shape->localRotation = quaternion.identity;
+            if (math.all(math.asuint(body->pose->Position) == math.asuint(worldPosition))
+                && math.all(math.asuint(body->pose->Rotation.value) == math.asuint(worldRotation.value)))
+            {
+                return false;
+            }
+
+            body->pose->Position = worldPosition;
+            BodyKinematics.SetRotation(*body, worldRotation);
+            return true;
+        }
+
+        /// <summary>
         /// Convert a static shape's world-space pose to body-local storage.
         /// Unity supplies local shape poses for dynamic bodies, despite the plugin API comments.
         /// </summary>
-        internal static void StoreStaticShapePose(ShapeData* shape, BodyData* body, float3 worldPosition, quaternion worldRotation)
+        private static void StoreStaticShapePose(ShapeData* shape, BodyData* body, float3 worldPosition, quaternion worldRotation)
         {
             quaternion inverse = math.conjugate(body->pose->Rotation);
             shape->localPosition = math.rotate(inverse, worldPosition - body->pose->Position);
@@ -420,7 +452,7 @@ namespace KSP.Retooled.Physics.Commands
             BodyData* hot = StoreRows.Hot(body);
             if ((hot->flags & BodyFlags.Static) != 0 && a->enabled == 0)
             {
-                StoreStaticShapePose(&shape->data, hot, a->position, a->rotation);
+                PlaceStaticShape(hot, &shape->data, a->position, a->rotation);
             }
             else
             {

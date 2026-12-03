@@ -332,9 +332,13 @@ namespace KSP.Retooled.Physics.Commands
             quaternion rotation = shape->data.localRotation;
             if (shape->body != null && (StoreRows.Hot(shape->body)->flags & BodyFlags.Static) != 0)
             {
-                BodyCommands.StoreStaticShapePose(&shape->data, StoreRows.Hot(shape->body), a->position, a->rotation);
+                if (BodyCommands.PlaceStaticShape(StoreRows.Hot(shape->body), &shape->data, a->position, a->rotation))
+                {
+                    CommandStore.MarkStaticMoved(shape->body);
+                }
 
-                // Ignore rounding from converting static shape poses after a floating origin shift.
+                // Ignore rounding from converting the poses of shapes on a shared static body after a floating origin
+                // shift.
                 float tolerance = 1e-6f * (math.cmax(math.abs(a->position)) + 1.0f);
                 if (math.all(math.abs(shape->data.localPosition - position) <= tolerance)
                     && math.all(math.abs(shape->data.localRotation.value - rotation.value) <= 1e-6f))
