@@ -4,7 +4,12 @@ uid: changelog
 
 # Changelog
 
-## Unreleased
+## 0.1.7
+A wheel whose centre has sunk below a mesh, by less than its radius, still finds the ground. The suspension ray
+now starts at the top of the tyre at full compression, as in PhysX. Before, it started at the wheel centre, missed the
+mesh from below, and the wheel lost its spring force and stops. Small landing legs, whose radius is 0.1 m, sank into
+the ground after half the depth that PhysX allows (game issue 509).
+
 A static collider that was created or enabled far from the origin is now placed precisely after the floating origin
 brings it close. Before, the backend kept the collider's body where the collider was created and stored the collider's
 offset from it in float. At 1e9 m and farther, the collider kept the rounding of that far position, which can be
