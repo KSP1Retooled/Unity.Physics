@@ -4,6 +4,22 @@ uid: changelog
 
 # Changelog
 
+## Unreleased, carried in the game project
+The parts of a locked section stay where their joints hold them. A locked edge has no rows, and each body of a
+section is integrated on its own in float, so the parts moved apart by a rounding of their world positions every
+step and nothing brought them back. A free six-part stack two kilometres from the origin, turning at 0.02 rad/s,
+had its joints 584 mm apart after 3,000 steps. The solver now puts the child of every locked edge at its joint's
+rest pose on its parent once per step (`VesselIslandSolver.SeatLockedParts`), and the same stack stays within the
+spacing of its float positions, 0.3 mm.
+
+An edge locks only at its joint's rest pose, within 1 mm and 1 mrad (`VesselSwitches.LockLinearMisfit`,
+`LockAngularMisfit`). Before, an edge that had given way locked again as soon as its load fell under a quarter of
+its break strength, whatever its springs' deflection at that moment, and kept that deflection while it stayed
+locked: a joint bent 2.2 degrees and then held under a small load stayed 1.4 degrees off after the load was gone.
+The edges of a new or changed vessel started locked in the same way. Such an edge now stays unlocked until its
+springs have brought it back. A part that is moved away from its joint by more than the limits is pulled back by
+the edge's hard rows, where it used to stay where it was put.
+
 ## 0.1.7
 A wheel whose centre has sunk below a mesh, by less than its radius, still finds the ground. The suspension ray
 now starts at the top of the tyre at full compression, as in PhysX. Before, it started at the wheel centre, missed the

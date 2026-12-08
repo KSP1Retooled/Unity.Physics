@@ -748,6 +748,10 @@ namespace Unity.Physics.Dynamics.Solver.Vessels
             // The parts' poses and velocities change every substep. The team's lanes fill them from the bodies by
             // ranges of parts.
             RunVesselStage(ref run, VesselTasks.FillParts, partCount);
+            if (firstSubstep)
+            {
+                SeatLockedParts(ref run);
+            }
 
             if (refill)
             {
@@ -809,6 +813,7 @@ namespace Unity.Physics.Dynamics.Solver.Vessels
 
             if (substep <= 0)
             {
+                SeatLockedParts(ref run);
                 rebuild |= OpenPathsNearClosureStops(forest);
             }
 
@@ -904,14 +909,22 @@ namespace Unity.Physics.Dynamics.Solver.Vessels
             edge.Parent = edge.Parent >= 0 ? forest->PartVesselStart[part] + edge.Parent : -1;
             if (edge.Parent >= 0 && firstSubstep)
             {
+                int parent = set.PartBodies[forest->PartSetPart[edge.Parent]];
+                int child = set.PartBodies[setPart];
                 if (edge.UnlockRotationSquared > 0.0)
                 {
-                    int parent = set.PartBodies[forest->PartSetPart[edge.Parent]];
-                    int child = set.PartBodies[setPart];
                     quaternion relative = math.mul(math.conjugate(run.MotionDatas[parent].WorldFromMotion.rot),
                         run.MotionDatas[child].WorldFromMotion.rot);
                     quaternion displacement = math.mul(relative, math.conjugate(new quaternion((float4)edge.Rest)));
                     edge.MayLock &= math.lengthsq(displacement.value.xyz) < edge.UnlockRotationSquared;
+                }
+
+                // A locked edge has no rows, and SeatLockedParts carries its child at the joint's rest pose. An edge
+                // whose springs are still deflected therefore stays unlocked until they have brought it back: locking
+                // it would either keep the deflection for as long as the lock lasts or move the part there in one step.
+                if (edge.MayLock && CompactOf(run, parent) >= 0 && CompactOf(run, child) >= 0)
+                {
+                    edge.MayLock = IsSeated(edge, run.MotionDatas[parent].WorldFromMotion, run.MotionDatas[child].WorldFromMotion);
                 }
 
                 changed = TestLock(forest, part, edge);
@@ -928,6 +941,87 @@ namespace Unity.Physics.Dynamics.Solver.Vessels
 
             forest->Edges[part] = edge;
             return changed;
+        }
+
+        /// <summary>
+        /// Whether an edge is at its joint's rest pose: its two anchors together and its child at the rest orientation,
+        /// within VesselSwitches.LockLinearMisfit and LockAngularMisfit. The poses are the motion frames of the two
+        /// bodies. Float positions far from the origin are too coarse for the linear limit, so there it is sixteen
+        /// spacings of the larger coordinate, which is above what one step of two separately integrated bodies leaves.
+        /// </summary>
+        static bool IsSeated(in VesselEdge edge, in RigidTransform parent, in RigidTransform child)
+        {
+            double4 parentOrientation = parent.rot.value;
+            double4 childOrientation = child.rot.value;
+            double3 parentPosition = parent.pos;
+            double3 childPosition = child.pos;
+            double3 parentPoint = parentPosition + math.mul(DoubleMath.Rotation(parentOrientation), edge.ParentAnchor);
+            double3 childPoint = childPosition + math.mul(DoubleMath.Rotation(childOrientation), edge.ChildAnchor);
+            double scale = math.cmax(math.max(math.abs(parentPosition), math.abs(childPosition)));
+            double linearLimit = math.max(VesselSwitches.LockLinearMisfit, 16.0 * math.EPSILON * scale);
+            if (math.lengthsq(childPoint - parentPoint) > linearLimit * linearLimit)
+            {
+                return false;
+            }
+
+            // The vector part of the rotation from rest is the sine of half its angle.
+            double4 error = DoubleMath.MultiplyQuaternions(
+                DoubleMath.MultiplyQuaternions(DoubleMath.ConjugateQuaternion(parentOrientation), childOrientation),
+                DoubleMath.ConjugateQuaternion(edge.Rest));
+            double halfLimit = 0.5 * VesselSwitches.LockAngularMisfit;
+            return math.lengthsq(error.xyz) <= halfLimit * halfLimit;
+        }
+
+        /// <summary>
+        /// Puts the child of every locked edge at its joint's rest pose on its parent, once per step and before the
+        /// sections are built from the parts.
+        ///
+        /// A locked edge has no rows, and each body of a section is integrated on its own in float, so without this the
+        /// parts of a section move apart by a rounding of their world positions every step, and nothing brings them
+        /// back. Two kilometres from the origin that is a tenth of a millimetre per step and per part.
+        ///
+        /// Parents come before their children, so one pass in order seats a whole section from its root. The pose is
+        /// worked out in double from the parent's stored pose and rounded once, so it does not depend on how many steps
+        /// have passed. Only the pose changes; the velocities stay as they are.
+        /// </summary>
+        static unsafe void SeatLockedParts(ref ForestRun run)
+        {
+            ForestIsland* forest = run.Forest;
+            int count = forest->Parts.Length;
+            for (int part = 0; part < count; part++)
+            {
+                VesselEdge* edge = forest->Edges.Ptr + part;
+                if (edge->State != VesselEdgeState.Locked || edge->Parent < 0)
+                {
+                    continue;
+                }
+
+                int compact = forest->PartBody[part];
+                if (compact < 0 || forest->PartBody[edge->Parent] < 0)
+                {
+                    continue;
+                }
+
+                VesselPart* child = forest->Parts.Ptr + part;
+                VesselPart* parent = forest->Parts.Ptr + edge->Parent;
+                double4 orientation = math.normalize(DoubleMath.MultiplyQuaternions(parent->Orientation, edge->Rest));
+
+                // The same rotation has two quaternions. Keep the one nearer the body's own, so that nothing that
+                // compares orientations sees a jump.
+                if (math.dot(orientation, child->Orientation) < 0.0)
+                {
+                    orientation = -orientation;
+                }
+
+                double3 point = parent->Position + math.mul(DoubleMath.Rotation(parent->Orientation), edge->ParentAnchor);
+                double3 position = point - math.mul(DoubleMath.Rotation(orientation), edge->ChildAnchor);
+
+                // The part reads back what the body stores, so that the solve and the integrator start from one pose.
+                MotionData* motion = run.MotionDatas + run.WorldBodies[compact];
+                motion->WorldFromMotion = new RigidTransform(new quaternion((float4)orientation), (float3)position);
+                child->Position = motion->WorldFromMotion.pos;
+                child->Orientation = motion->WorldFromMotion.rot.value;
+            }
         }
 
         /// <summary>Copies one closure from the vessel set, with its parts numbered as in the island.</summary>
