@@ -4,7 +4,7 @@ uid: changelog
 
 # Changelog
 
-## Unreleased
+## 0.1.8
 ### Fixed
 - Parts of a locked section no longer drift apart from float rounding. Each locked part is put back at its joint's
   rest pose once per step.
