@@ -22,10 +22,8 @@ namespace Unity.Physics.Configuration
         internal const int TombstoneSteps = 10;
 
         /// <summary>
-        /// The widest gap in metres between the two anchors of an edge that still lets the edge lock. The solver keeps
-        /// a locked part at its joint's rest pose. If an edge with a wider gap locked, the solver would move the part
-        /// across the whole gap in one step. Far from the origin, the limit grows with the spacing of float positions.
-        /// VesselIslandSolver.IsSeated has the details.
+        /// The widest gap in metres between an edge's two anchors that still lets the edge lock. Far from the origin,
+        /// the limit grows with the spacing of floats (see VesselIslandSolver.IsSeated).
         /// </summary>
         internal const double LockLinearMisfit = 1e-3;
 

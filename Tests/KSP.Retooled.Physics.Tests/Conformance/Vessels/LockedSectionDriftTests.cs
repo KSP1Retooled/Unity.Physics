@@ -59,9 +59,8 @@ namespace KSP.Retooled.Physics.Tests.Conformance.Vessels
         }
 
         /// <summary>
-        /// Makes a joint like the one that stock KSP puts between two parts. It is three joints around a stack node.
-        /// Their anchors and their twist are locked, and drives hold their swing. The backend turns the three joints
-        /// into one hard edge.
+        /// Makes a joint like the one that stock KSP puts on a stack node: three joints with locked anchors and twist,
+        /// and drives on swing. The backend turns them into one hard edge.
         /// </summary>
         private static ConfigurableJoint[] StackJoint(Rigidbody host, Rigidbody target, Vector3 node, float spring, float damper)
         {
@@ -88,9 +87,8 @@ namespace KSP.Retooled.Physics.Tests.Conformance.Vessels
         }
 
         /// <summary>
-        /// Returns the distance in metres between the two anchors of a joint. The rotated offsets are only about a
-        /// metre long, so float is exact enough for them. We add the positions in double, because the positions can
-        /// be kilometres from the origin.
+        /// Returns the distance in metres between the two anchors of a joint. We add the positions in double, because
+        /// they can be kilometres from the origin.
         /// </summary>
         private static double AnchorGap(ConfigurableJoint joint)
         {
@@ -108,9 +106,8 @@ namespace KSP.Retooled.Physics.Tests.Conformance.Vessels
         }
 
         /// <summary>
-        /// A free stack of parts drifts and turns slowly, two kilometres from the origin. At that distance, a float
-        /// position is rounded to about a tenth of a millimetre. The joints carry no load, so every edge stays
-        /// locked.
+        /// A free stack drifts and turns slowly two kilometres from the origin, where floats round to about 0.1 mm. The
+        /// joints carry no load, so every edge stays locked.
         /// </summary>
         [Test]
         public void ALockedStackFarFromTheOriginKeepsItsJointsSeated()
@@ -137,8 +134,7 @@ namespace KSP.Retooled.Physics.Tests.Conformance.Vessels
                 }
             }
 
-            // We give each part the velocity that it would have if the whole stack turned about its middle as one
-            // rigid body.
+            // Each part moves as if the whole stack turned about its middle as one rigid body.
             Vector3 centre = origin + new Vector3(0.0f, -0.5f * (count - 1), 0.0f);
             foreach (Rigidbody body in bodies)
             {
@@ -164,11 +160,8 @@ namespace KSP.Retooled.Physics.Tests.Conformance.Vessels
         }
 
         /// <summary>
-        /// We bend a joint past the load at which it gives way. Then we hold it under a load that is below the relock
-        /// threshold, and then we remove the load. The joint may lock again only after its spring has brought it
-        /// back. So it should end at rest, and not at the bend that it had under the smaller load. A single joint holds
-        /// the node, as on a small or surface-attached part, so the swing spring is the part of the joint that
-        /// bends.
+        /// We bend a joint until it gives way, hold it under a load below the relock threshold, and then remove the
+        /// load. The joint should lock again only after its spring has brought it back to rest.
         /// </summary>
         [Test]
         public void AJointThatGaveWayLocksOnlyOnceItIsBackAtRest()
@@ -225,8 +218,7 @@ namespace KSP.Retooled.Physics.Tests.Conformance.Vessels
         }
 
         /// <summary>
-        /// Bends the joint between the two bodies for the given number of steps. It applies equal and opposite torques
-        /// to the bodies, about one of the joint's swing axes.
+        /// Bends the joint for the given number of steps, with equal and opposite torques about a swing axis.
         /// </summary>
         private static void Bend(Rigidbody upper, Rigidbody lower, float torque, int steps)
         {
@@ -240,8 +232,7 @@ namespace KSP.Retooled.Physics.Tests.Conformance.Vessels
     }
 
     /// <summary>
-    /// Runs the tests in LockedSectionDriftTests with the default number of parts at which the solver uses the fused
-    /// job.
+    /// Runs LockedSectionDriftTests with the default threshold for the fused job.
     /// </summary>
     public class FusedLockedSectionDriftTests : LockedSectionDriftTests
     {

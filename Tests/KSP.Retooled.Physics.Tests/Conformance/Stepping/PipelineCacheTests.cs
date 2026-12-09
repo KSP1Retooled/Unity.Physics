@@ -149,9 +149,8 @@ namespace KSP.Retooled.Physics.Tests.Conformance.Stepping
                         bodies[2].isKinematic = false;
                         break;
                     case 45:
-                        // We move the part by a small amount, so that its edge stays locked. If we moved it further,
-                        // the edge would unlock. Its hard rows would then pull the part back with enough force to break
-                        // the weak joint.
+                        // A small move keeps the edge locked. A larger one unlocks it, and the pull back breaks the
+                        // weak joint.
                         bodies[5].position += new Vector3(0.0005f, 0.0f, 0.0f);
                         break;
                     case 55:

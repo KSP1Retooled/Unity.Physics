@@ -965,10 +965,9 @@ namespace KSP.Retooled.Physics.Tests.Conformance.Vessels
             Simulate(5);
             OnlyVessel();
 
-            // The leader frame that we read from the solved motion must match the pose that was written back. Burst
-            // compiled the code that wrote the pose back, and this test reads the motion in the editor's runtime. The
-            // two can round a normalization differently, so we allow the last bit to differ. A frame from before the
-            // step would be off by hundredths, so the check still catches that mistake.
+            // The leader frame from the solved motion must match the pose that was written back. Burst and the editor
+            // can round differently, so the last bit may differ. A frame from before the step would be off by
+            // hundredths.
             WorldData* store = State->Store;
             PhysicsWorld world = State->World;
             int checkedJoints = 0;
