@@ -4,6 +4,16 @@ uid: changelog
 
 # Changelog
 
+## Unreleased
+### Fixed
+- Parts of a locked section no longer drift apart from float rounding. Each locked part is put back at its joint's
+  rest pose once per step.
+- A joint that gave way no longer relocks while bent. It relocks only within 1 mm and 1 mrad of its rest pose.
+
+### Changed
+- A joint that gave way stays unlocked until its springs bring it back to rest, which costs more per step while it
+  lasts.
+
 ## 0.1.7
 A wheel whose centre has sunk below a mesh, by less than its radius, still finds the ground. The suspension ray
 now starts at the top of the tyre at full compression, as in PhysX. Before, it started at the wheel centre, missed the

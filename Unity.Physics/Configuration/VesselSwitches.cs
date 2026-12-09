@@ -22,6 +22,18 @@ namespace Unity.Physics.Configuration
         internal const int TombstoneSteps = 10;
 
         /// <summary>
+        /// The widest gap in metres between an edge's two anchors that still lets the edge lock. Far from the origin,
+        /// the limit grows with the spacing of floats (see VesselIslandSolver.IsSeated).
+        /// </summary>
+        internal const double LockLinearMisfit = 1e-3;
+
+        /// <summary>
+        /// The largest angle in radians that still lets an edge lock. The angle is measured between the child's
+        /// orientation and the orientation that the child has at rest on its parent.
+        /// </summary>
+        internal const double LockAngularMisfit = 1e-3;
+
+        /// <summary>
         /// Minimum parts needed to compile a vessel. Smaller crafts keep Unity Physics joints.
         /// Values below one restore the default. RETOOLED_VESSEL_MIN_PARTS sets the starting value.
         /// Changes take effect on the next vessel compilation.

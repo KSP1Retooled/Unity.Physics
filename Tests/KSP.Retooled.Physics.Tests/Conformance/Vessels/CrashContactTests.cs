@@ -188,8 +188,10 @@ namespace KSP.Retooled.Physics.Tests.Conformance.Vessels
                 // The tilted part stands in for the blade. Some of its contact points reach their cap while others
                 // leave enough of the cap for the solver to remember the upper bound into the next step.
                 Rigidbody bottom = Track(new GameObject("light part that strikes the ground")).AddComponent<Rigidbody>();
-                bottom.position = Vector3.up;
-                bottom.rotation = Quaternion.AngleAxis(20.0f, Vector3.forward);
+
+                // We set the pose on the transform before we make the joints. The joints read their anchors and their
+                // rest rotation from the transform, and an edge locks only when it is at its joint's rest pose.
+                bottom.transform.SetPositionAndRotation(Vector3.up, Quaternion.AngleAxis(20.0f, Vector3.forward));
                 bottom.mass = 0.18f;
                 bottom.useGravity = false;
                 BoxCollider contact = bottom.gameObject.AddComponent<BoxCollider>();

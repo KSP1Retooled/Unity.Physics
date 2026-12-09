@@ -149,7 +149,9 @@ namespace KSP.Retooled.Physics.Tests.Conformance.Stepping
                         bodies[2].isKinematic = false;
                         break;
                     case 45:
-                        bodies[5].position += new Vector3(0.2f, 0.0f, 0.0f);
+                        // A small move keeps the edge locked. A larger one unlocks it, and the pull back breaks the
+                        // weak joint.
+                        bodies[5].position += new Vector3(0.0005f, 0.0f, 0.0f);
                         break;
                     case 55:
                         strut = Strut(bodies[1], bodies[5]);

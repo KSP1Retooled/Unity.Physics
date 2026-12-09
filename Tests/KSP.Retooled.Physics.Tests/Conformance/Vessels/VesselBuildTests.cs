@@ -965,7 +965,9 @@ namespace KSP.Retooled.Physics.Tests.Conformance.Vessels
             Simulate(5);
             OnlyVessel();
 
-            // The leader frame read from solved motion must match the written-back pose bit for bit.
+            // The leader frame from the solved motion must match the pose that was written back. Burst and the editor
+            // can round differently, so the last bit may differ. A frame from before the step would be off by
+            // hundredths.
             WorldData* store = State->Store;
             PhysicsWorld world = State->World;
             int checkedJoints = 0;
@@ -974,7 +976,7 @@ namespace KSP.Retooled.Physics.Tests.Conformance.Vessels
                 JointData* joint = store->joints[i];
                 quaternion fromMotion = VesselLoads.VesselLoadsJob.LeaderFrame(joint, world.MotionDatas, State->BuiltIndices.AsArray());
                 quaternion writtenBack = JointConstraints.WorldRotation0(joint);
-                Assert.That(fromMotion.value.Equals(writtenBack.value), Is.True, $"joint {i}: {fromMotion} and {writtenBack}");
+                Assert.That(math.cmax(math.abs(fromMotion.value - writtenBack.value)), Is.LessThan(1e-6f), $"joint {i}: {fromMotion} and {writtenBack}");
                 checkedJoints++;
             }
 
