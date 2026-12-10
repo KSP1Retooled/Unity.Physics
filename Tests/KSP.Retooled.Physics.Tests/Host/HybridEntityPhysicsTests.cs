@@ -103,6 +103,101 @@ public sealed class HybridEntityPhysicsTests : PhysicsScene
     }
 
     [Test]
+    public void PartQueriesResolveShapeEntitiesInsideCompoundBodies()
+    {
+        Ground();
+        var nativeBox = Box(new UnityEngine.Vector3(50f, 1f, 0f), UnityEngine.Vector3.one);
+        const uint partLayer = 1u << 12;
+        const uint triggerLayer = 1u << 13;
+        var geometry = new BoxGeometry { Size = new float3(1f), Orientation = quaternion.identity };
+        using var solid = BoxCollider.Create(geometry, new CollisionFilter
+        {
+            BelongsTo = partLayer,
+            CollidesWith = uint.MaxValue,
+        });
+        Material triggerMaterial = Material.Default;
+        triggerMaterial.CollisionResponse = CollisionResponsePolicy.RaiseTriggerEvents;
+        using var trigger = BoxCollider.Create(geometry, new CollisionFilter
+        {
+            BelongsTo = triggerLayer,
+            CollidesWith = uint.MaxValue,
+        }, triggerMaterial);
+        Entity body = CreateBody(new float3(0f, 3f, 0f));
+        Entity solidShape = Manager.CreateEntity();
+        Entity triggerShape = Manager.CreateEntity();
+        using var children = new NativeArray<CompoundCollider.ColliderBlobInstance>(new[]
+        {
+            new CompoundCollider.ColliderBlobInstance
+            {
+                Collider = solid,
+                CompoundFromChild = RigidTransform.identity,
+                Entity = solidShape,
+            },
+            new CompoundCollider.ColliderBlobInstance
+            {
+                Collider = trigger,
+                CompoundFromChild = new RigidTransform(quaternion.identity, new float3(0f, 2f, 0f)),
+                Entity = triggerShape,
+            },
+        }, Allocator.Temp);
+        using var compound = CompoundCollider.Create(children);
+        try
+        {
+            Manager.AddComponentData(body, new PhysicsCollider { Value = compound });
+            Simulate();
+            nativeBox.transform.position += UnityEngine.Vector3.right * 5f;
+            UnityEngine.Physics.SyncTransforms();
+            Assert.That(UnityEngine.Physics.Raycast(new UnityEngine.Vector3(50f, 3f, 0f), UnityEngine.Vector3.down,
+                5f), Is.True);
+            using EntityQuery query = Manager.CreateEntityQuery(ComponentType.ReadOnly<EntityColliderWorld>());
+            EntityColliderWorld publication = query.GetSingleton<EntityColliderWorld>();
+            Assert.That(publication.TryGetSnapshot(Manager, out PhysicsWorldSingleton world), Is.True);
+            var start = new double3(0d, 7d, 0d);
+            var end = new double3(0d, -1d, 0d);
+            Assert.That(EntityColliderQueries.CastRay(in world, start, end, partLayer | triggerLayer,
+                QueryInteraction.Default, Entity.Null, out EntityColliderHit closest), Is.True);
+            Assert.That(closest.Shape, Is.EqualTo(triggerShape));
+            Assert.That(EntityColliderQueries.CastRay(in world, start, end, partLayer | triggerLayer,
+                QueryInteraction.IgnoreTriggers, Entity.Null, out EntityColliderHit withoutTriggers), Is.True);
+            Assert.That(withoutTriggers.Body, Is.EqualTo(body));
+            Assert.That(withoutTriggers.Shape, Is.EqualTo(solidShape));
+            Assert.That(withoutTriggers.Position.y, Is.EqualTo(3.5d).Within(0.02d));
+            Assert.That(EntityColliderQueries.CastRay(in world, start, end, partLayer,
+                QueryInteraction.Default, body, out _), Is.False);
+
+            var overlaps = new NativeList<EntityColliderHit>(Allocator.Temp);
+            try
+            {
+                Assert.That(EntityColliderQueries.OverlapSphere(in world, new double3(0d, 4d, 0d), 1f,
+                    partLayer | triggerLayer, QueryInteraction.Default, Entity.Null, ref overlaps), Is.True);
+                Assert.That(overlaps.Length, Is.EqualTo(2));
+                for (int index = 0; index < overlaps.Length; index++)
+                {
+                    Assert.That(overlaps[index].Body, Is.EqualTo(body));
+                }
+            }
+            finally
+            {
+                overlaps.Dispose();
+            }
+
+            Manager.DestroyEntity(solidShape);
+            Assert.That(publication.TryGetSnapshot(Manager, out _), Is.False);
+        }
+        finally
+        {
+            Manager.DestroyEntity(body);
+            if (Manager.Exists(solidShape))
+            {
+                Manager.DestroyEntity(solidShape);
+            }
+
+            Manager.DestroyEntity(triggerShape);
+            Simulate();
+        }
+    }
+
+    [Test]
     public void FixedJointTransfersAnImpulseBetweenEntityBodies()
     {
         Ground();
