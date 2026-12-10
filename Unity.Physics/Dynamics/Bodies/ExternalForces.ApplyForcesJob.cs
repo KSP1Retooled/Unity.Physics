@@ -43,7 +43,7 @@ namespace Unity.Physics.Dynamics.Bodies
                 const BodyFlags immobile = BodyFlags.Static | BodyFlags.Kinematic;
                 if ((body.flags & immobile) != 0 || (body.flags & BodyFlags.Simulated) == 0)
                 {
-                    ClearAccumulators(ref body);
+                    *body.forces = default;
                     return;
                 }
 
@@ -52,26 +52,20 @@ namespace Unity.Physics.Dynamics.Bodies
                     return;
                 }
 
-                float3 linear = body.velocity->Linear;
-                linear += (body.forces->Force * body.mass->InverseMass + body.forces->Acceleration) * DeltaTime;
-                linear += body.forces->Impulse * body.mass->InverseMass + body.forces->VelocityChange;
+                PhysicsVelocity velocity = *body.velocity;
+                body.forces->Consume(ref velocity, in *body.mass, body.pose->Rotation, DeltaTime);
+
                 if ((body.flags & BodyFlags.Gravity) != 0)
                 {
-                    linear += Gravity * DeltaTime;
+                    velocity.Linear += Gravity * DeltaTime;
                 }
 
-                quaternion inertiaFromWorld = math.conjugate(math.mul(body.pose->Rotation, body.mass->Transform.rot));
-                float3 torqueImpulse = body.forces->Torque * DeltaTime + body.forces->AngularImpulse;
-                float3 acceleration = body.forces->AngularAcceleration * DeltaTime + body.forces->AngularVelocityChange;
-                float3 angular = body.velocity->Angular + math.rotate(inertiaFromWorld, acceleration);
-                angular += math.rotate(inertiaFromWorld, torqueImpulse) * body.mass->InverseInertia;
+                velocity.Linear *= math.max(1.0f - body.damping->Linear * DeltaTime, 0.0f);
+                velocity.Angular *= math.max(1.0f - body.damping->Angular * DeltaTime, 0.0f);
 
-                linear *= math.max(1.0f - body.damping->Linear * DeltaTime, 0.0f);
-                angular *= math.max(1.0f - body.damping->Angular * DeltaTime, 0.0f);
-
-                body.velocity->Linear = ClampLength(linear, body.limits->MaxLinearVelocity);
-                body.velocity->Angular = ClampLength(angular, body.limits->MaxAngularVelocity);
-                ClearAccumulators(ref body);
+                velocity.Linear = ClampLength(velocity.Linear, body.limits->MaxLinearVelocity);
+                velocity.Angular = ClampLength(velocity.Angular, body.limits->MaxAngularVelocity);
+                *body.velocity = velocity;
             }
 
             /// <summary>Burst omits this method, so the counter increases only when the job runs in Mono.</summary>
@@ -85,18 +79,6 @@ namespace Unity.Physics.Dynamics.Bodies
             {
                 float squared = math.lengthsq(value);
                 return squared > limit * limit ? value * (limit / math.sqrt(squared)) : value;
-            }
-
-            private static void ClearAccumulators(ref BodyData body)
-            {
-                body.forces->Force = float3.zero;
-                body.forces->Torque = float3.zero;
-                body.forces->Acceleration = float3.zero;
-                body.forces->AngularAcceleration = float3.zero;
-                body.forces->Impulse = float3.zero;
-                body.forces->AngularImpulse = float3.zero;
-                body.forces->VelocityChange = float3.zero;
-                body.forces->AngularVelocityChange = float3.zero;
             }
         }
     }
