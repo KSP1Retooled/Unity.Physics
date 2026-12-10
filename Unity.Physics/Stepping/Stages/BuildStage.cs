@@ -246,7 +246,14 @@ namespace Unity.Physics.Stepping.Stages
             {
                 // Build joints alongside the broadphase. Only dispatch pair creation needs to wait for them.
                 world.DynamicsWorld.JointsBuilt = joints;
-                return ScheduleWheels(store, globals, ref world, ref partition, deltaTime, broadphase, joints);
+                JobHandle ready = ScheduleWheels(store, globals, ref world, ref partition, deltaTime, broadphase, joints);
+                if (entities.HasWheels)
+                {
+                    ready = entities.WheelSolver.Schedule(world, store, globals->engineObjectIdOffset,
+                        deltaTime, ready, in entities.ColliderFilters, globals);
+                }
+
+                return ready;
             }
         }
 
