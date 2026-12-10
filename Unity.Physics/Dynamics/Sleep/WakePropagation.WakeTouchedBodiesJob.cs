@@ -1,4 +1,5 @@
 using Unity.Burst;
+using System.Threading;
 using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
 using Unity.Jobs;
@@ -17,6 +18,65 @@ namespace Unity.Physics.Dynamics.Sleep
 {
     internal static partial class WakePropagation
     {
+        [BurstCompile]
+        internal unsafe struct ApplyMixedWakesJob : IJobParallelFor
+        {
+            [NativeDisableUnsafePtrRestriction] public BodyData* Bodies;
+            [NativeDisableUnsafePtrRestriction] public int* Requests;
+            [NativeDisableUnsafePtrRestriction] public MotionVelocity* Motions;
+            [ReadOnly] public NativeArray<int> DynamicIndices;
+
+            public void Execute(int index)
+            {
+                if (Requests[index + 1] == 0)
+                {
+                    return;
+                }
+
+                BodyData* body = Bodies + DynamicIndices[index];
+                BodyKinematics.Wake(body);
+                Motions[index].InverseMass = body->mass->InverseMass;
+                Motions[index].InverseInertia = body->mass->InverseInertia;
+                Interlocked.Exchange(ref Requests[0], 1);
+            }
+        }
+
+        [BurstCompile]
+        internal unsafe struct RequestEntityJointWakesJob : IJobParallelFor
+        {
+            [NativeDisableUnsafePtrRestriction] public UnsafeList<Unity.Physics.Joint>* Joints;
+            [NativeDisableUnsafePtrRestriction] public int* Requests;
+            [NativeDisableUnsafePtrRestriction] public MotionVelocity* Motions;
+            [NativeDisableUnsafePtrRestriction] public BodyData* Bodies;
+            [ReadOnly] public NativeArray<int> NativeDynamics;
+            public int DynamicCount;
+
+            public void Execute(int index)
+            {
+                BodyIndexPair pair = Joints->Ptr[index].BodyPair;
+                if (!pair.IsValid)
+                    return;
+
+                Request(pair.BodyIndexA, pair.BodyIndexB);
+                Request(pair.BodyIndexB, pair.BodyIndexA);
+            }
+
+            private void Request(int native, int entity)
+            {
+                if (native >= NativeDynamics.Length || entity < NativeDynamics.Length || entity >= DynamicCount)
+                    return;
+
+                if ((Bodies[NativeDynamics[native]].flags & BodyFlags.Sleeping) != 0 && EntityMoves(Motions[entity]))
+                    Interlocked.Exchange(ref Requests[native + 1], 1);
+            }
+        }
+
+        internal static bool EntityMoves(in MotionVelocity motion)
+        {
+            return motion.InverseMass > 0.0f || math.any(motion.LinearVelocity != float3.zero)
+                || math.any(motion.AngularVelocity != float3.zero);
+        }
+
         /// <summary>
         /// Wake sleeping bodies reached through contacts or joints from awake bodies before solving.
         /// Read contact buckets directly so that Jacobian construction need not wait for merging.
@@ -41,11 +101,14 @@ namespace Unity.Physics.Dynamics.Sleep
             [NativeDisableUnsafePtrRestriction]
             public MotionVelocity* Motions;
 
+            [NativeDisableUnsafePtrRestriction]
+            public int* MixedWakes;
+
             public void Execute()
             {
                 // Bodies connected by joints were already woken at the start of the step. Here, only a contact can cause
                 // another body to start waking.
-                bool wakes = false;
+                bool wakes = MixedWakes != null && *MixedWakes != 0;
                 for (int bucket = 0; bucket < Filled.Value; bucket++)
                 {
                     wakes |= Buckets[bucket].Wakes;

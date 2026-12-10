@@ -68,7 +68,7 @@ namespace KSP.Retooled.Physics.Host
         /// <summary>
         /// Run this world's physics systems when Entities has started. Before then, skip simulation.
         /// </summary>
-        internal void Step(PhysicsSystemGroup group, float deltaTime)
+        internal void Step(PhysicsSystemGroup group, float deltaTime, bool includeEntities)
         {
             // Refresh row pointers on every return path: Unity reads poses after this call, including skipped
             // or failed steps.
@@ -81,6 +81,7 @@ namespace KSP.Retooled.Physics.Host
 
                 // The last step's refit of the dynamic tree writes the built world, which this step builds again.
                 state->FinishPendingRefit();
+                state->IncludeEntityBodies = includeEntities;
                 StepEntryPoints.Current = state;
                 if (FlightRecorderSwitches.Enabled)
                 {
@@ -154,6 +155,19 @@ namespace KSP.Retooled.Physics.Host
             {
                 state->HelpPendingRefit();
                 return state->OnlyRefitPending ? StoreConstants.QueryWorldBuilt : StoreConstants.QueryWorldDeferred;
+            }
+
+            // The ECS singleton still exposes the mixed world. A legacy query reads the last completed step
+            // while that world is published.
+            if (state->HasEntityBodies && store->queryWorld != null)
+            {
+                state->FinishPendingRefit();
+                if (state->OnlyRefitPending)
+                {
+                    return StoreConstants.QueryWorldBuilt;
+                }
+
+                return StoreConstants.QueryWorldDeferred;
             }
 
             if (!state->CanWriteContainers())

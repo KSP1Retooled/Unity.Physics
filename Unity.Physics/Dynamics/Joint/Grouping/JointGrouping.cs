@@ -27,9 +27,11 @@ namespace Unity.Physics.Dynamics.Joint.Grouping
             public NativeList<int> Written;
             public NativeList<SolverJoint> Output;
 
+            public int EntityJointCount;
+
             public void Execute()
             {
-                int next = 0;
+                int next = EntityJointCount;
                 for (int i = 0; i < Written.Length; i++)
                 {
                     int count = Written[i];

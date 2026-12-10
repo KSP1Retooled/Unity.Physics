@@ -50,6 +50,11 @@ namespace Unity.Physics.Dynamics.Joint.Loads
                 for (int i = 0; i < count; i++)
                 {
                     ImpulseEventData* impulse = (ImpulseEventData*)reader.ReadUnsafePtr(sizeof(ImpulseEventData));
+                    if (impulse->EntityOwned)
+                    {
+                        continue;
+                    }
+
                     bool grouped = impulse->JointEntity.Version == JointGroup.EntityVersion;
                     JointData* joint = World->joints[grouped ? Groups[impulse->JointEntity.Index].Leader : impulse->JointEntity.Index];
                     quaternion frame = impulse->Type == ConstraintType.Linear ? JointConstraints.WorldRotation0(joint) : JointConstraints.WorldRotation1(joint);
@@ -80,6 +85,11 @@ namespace Unity.Physics.Dynamics.Joint.Loads
                     for (int i = 0; i < count; i++)
                     {
                         ImpulseEventData impulse = Events.Read<ImpulseEventData>();
+                        if (impulse.EntityOwned)
+                        {
+                            continue;
+                        }
+
                         bool grouped = impulse.JointEntity.Version == JointGroup.EntityVersion;
                         NativeArray<JointLoad> loads = grouped ? GroupLoads : JointLoads;
                         JointLoad load = loads[impulse.JointEntity.Index];

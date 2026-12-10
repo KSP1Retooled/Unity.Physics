@@ -128,7 +128,7 @@ namespace Unity.Physics.Stepping.Stages
             ref BodyPartition partition, ref JointBuildState jointState, ref VesselState vessels, ref ContactState contacts,
             ref SleepState sleepState, ref TreeState trees, ref QuerySnapshotState queries, JobHandle warmStartsIndexed,
             NativeReference<StoreStepperCounters> counters, byte* restoredMotion, ref Simulation simulation, float deltaTime,
-            ref JobHandle pending, out JobHandle snapshot, out JobHandle sleep)
+            ref JobHandle pending, out JobHandle snapshot, out JobHandle sleep, out JobHandle writtenBack)
         {
             JobHandle solved = Track(ref pending,
                 JobHandle.CombineDependencies(simulation.FinalJobHandle, warmStartsIndexed, vessels.vesselsFilled));
@@ -136,7 +136,7 @@ namespace Unity.Physics.Stepping.Stages
 
             // The event exporter reads solved motions. Wait for it before write-back can repair them.
             JobHandle canRepair = JobHandle.CombineDependencies(simulation.FinalSimulationJobHandle, motionsSolved);
-            JobHandle writtenBack = Track(ref pending, new StoreBodies.WriteBackJob
+            writtenBack = Track(ref pending, new StoreBodies.WriteBackJob
             {
                 Store = store->bodies,
                 Counters = (StoreStepperCounters*)counters.GetUnsafePtr(),

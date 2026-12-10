@@ -244,7 +244,7 @@ namespace KSP.Retooled.Physics.Entities
             return Current.Data.Manager.GetComponentOrderVersion<BodyTarget>();
         }
 
-        private static ref Entity EntityOf(BodyData* body) => ref *(Entity*)&body->entity;
+        private static ref Entity EntityOf(BodyData* body) => ref body->entity;
 
         /// <summary>
         /// Refresh a body's entity component pointers on the main thread.

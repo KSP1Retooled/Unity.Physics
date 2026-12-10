@@ -788,9 +788,8 @@ namespace Unity.Physics.Dynamics.Solver.Forest
         }
 
         /// <summary>
-        /// Return a stable backend body identity using its unique entity version (the body serial).
-        /// Ignore entity indices, which move with store rows. Fall back to world indices when no entity is
-        /// available.
+        /// Use the ECS identity for an entity-owned body and the serial number for a native body, whose store
+        /// row can change. Fall back to world indices for bodies without an identity.
         /// </summary>
         internal static ulong BodyIdentity(RigidBody* bodies, int bodyCount, int worldBody)
         {
@@ -799,7 +798,13 @@ namespace Unity.Physics.Dynamics.Solver.Forest
                 return (uint)worldBody;
             }
 
-            int version = bodies[worldBody].Entity.Version;
+            RigidBody body = bodies[worldBody];
+            int version = body.Entity.Version;
+            if (body.EntityOwned)
+            {
+                return ((ulong)(uint)version << 32) | ((uint)body.Entity.Index + 1);
+            }
+
             return version != 0 ? (ulong)(uint)version << 32 : (uint)worldBody;
         }
     }

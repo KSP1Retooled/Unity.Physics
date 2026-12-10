@@ -66,7 +66,7 @@ namespace Unity.Physics.Dynamics.Vehicles
         public bool AddHit(RaycastHit hit)
         {
             RigidBody body = bodies[hit.RigidBodyIndex];
-            if (body.Entity.Version == 0 || body.Entity.Index == ownRow)
+            if (body.EntityOwned || body.Entity.Version == 0 || body.Entity.Index == ownRow)
             {
                 return false;
             }

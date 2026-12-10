@@ -86,6 +86,7 @@ namespace Unity.Physics.Stepping.State
 
         /// <summary>Whether a refit that the last step left running may still be running. Used by tests.</summary>
         internal readonly bool RefitPending => refitPending;
+        internal readonly JobHandle PendingRefit => refit;
 
         /// <summary>
         /// Whether solved motions are ready for pending refit helpers. Used by tests.
@@ -147,12 +148,16 @@ namespace Unity.Physics.Stepping.State
                 return;
             }
 
-            using (StepWaitForTreeMarker.Auto())
-            {
-                // If a thread threw, it marked the refit as failed. The other threads stopped waiting for its work.
-                refit.Complete();
+            using var scope = StepWaitForTreeMarker.Auto();
+            refit.Complete();
+            RetireRefit(store);
+        }
 
-                // The jobs have done all of the work unless a test told them to leave it.
+        internal void RetireRefit(WorldData* store)
+        {
+            // A test can leave work for a query even after the scheduled jobs finish.
+            if (store->treeReady == 0)
+            {
                 WaitForRefit(store);
             }
 
@@ -260,6 +265,7 @@ namespace Unity.Physics.Stepping.State
             }
 
             return BroadphaseSwitches.TreeReuseEnabled && treeMatchesHeld && partition.dynamicIndices.Length > 0
+                && partition.entityDynamics == 0
                 && (treeRefits < MaxTreeRefits || BroadphaseSwitches.TreeAlwaysRefitted) && BodyPartition.SameRows(treeRows, partition.dynamicIndices);
         }
 
@@ -300,7 +306,7 @@ namespace Unity.Physics.Stepping.State
             int threads = JobsUtility.JobWorkerCount + 1;
             Broadphase broadphase = world.CollisionWorld.Broadphase;
             JobHandle statics = broadphase.ScheduleStaticTreeBuildJobs(ref world, threads, BuildStaticTree(staticRows.staticsChanged), ScheduleShiftStaticTree(store, ref world, staticRows.staticsChanged, colliderWork, built));
-            boundsCacheBuilt = BroadphaseSwitches.BoundsCacheEnabled;
+            boundsCacheBuilt = BroadphaseSwitches.BoundsCacheEnabled && partition.entityDynamics == 0;
             DynamicBoundsCache cache = boundsCacheBuilt ? boundsCache : default;
             JobHandle dynamics;
             if (RefitsDynamicTree(ref partition))
@@ -313,7 +319,15 @@ namespace Unity.Physics.Stepping.State
             else
             {
                 dynamics = broadphase.ScheduleDynamicTreeBuildJobs(ref world, deltaTime, float3.zero, threads, built, cache);
-                treeRows.CopyFrom(partition.dynamicIndices.AsArray());
+                if (partition.entityDynamics == 0)
+                {
+                    treeRows.CopyFrom(partition.dynamicIndices.AsArray());
+                }
+                else
+                {
+                    treeRows.Clear();
+                }
+
                 treeRefitted = false;
                 treeRefits = 0;
                 treeBaseQuality = 0.0f;
@@ -325,12 +339,18 @@ namespace Unity.Physics.Stepping.State
 
         internal DynamicBoundsCache.View PrepareBounds(ref BodyPartition partition)
         {
-            return BroadphaseSwitches.BoundsCacheEnabled ? boundsCache.Resize(partition.dynamicIndices.Length) : default;
+            if (BroadphaseSwitches.BoundsCacheEnabled && partition.entityDynamics == 0)
+            {
+                return boundsCache.Resize(partition.dynamicIndices.Length);
+            }
+
+            return default;
         }
 
         internal readonly bool CanCompareBounds(ref PhysicsWorld world, ref BodyPartition partition)
         {
-            return boundsCacheBuilt && BroadphaseSwitches.BoundsCacheEnabled && world.NumDynamicBodies == partition.dynamicIndices.Length;
+            return boundsCacheBuilt && BroadphaseSwitches.BoundsCacheEnabled && partition.entityDynamics == 0
+                && world.NumDynamicBodies == partition.dynamicIndices.Length;
         }
 
         internal readonly NativeReference<int>.ReadOnly BuildStaticTree(bool staticsChanged) => (staticsChanged ? rebuildStatics : keepStatics).AsReadOnly();

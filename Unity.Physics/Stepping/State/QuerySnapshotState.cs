@@ -22,6 +22,8 @@ namespace Unity.Physics.Stepping.State
         // Mark a scheduled snapshot incomplete until it finishes so that exceptions force a fresh copy.
         private bool snapshotTaken;
         private uint snapshotVersion;
+        private int snapshotEntityDynamics;
+        private int snapshotEntityStatics;
         private NativeList<int> snapshotDynamic;
         private NativeList<int> snapshotStatic;
         private long keptSnapshots;
@@ -58,7 +60,10 @@ namespace Unity.Physics.Stepping.State
             ref BodyPartition partition, JobHandle dependency)
         {
             uint version = QuerySnapshotVersion.Version;
-            if (snapshotTaken && version == snapshotVersion && BodyPartition.SameRows(snapshotDynamic, partition.dynamicIndices) && BodyPartition.SameRows(snapshotStatic, partition.staticIndices))
+            if (snapshotTaken && version == snapshotVersion && snapshotEntityDynamics == partition.entityDynamics
+                && snapshotEntityStatics == partition.entityStatics
+                && BodyPartition.SameRows(snapshotDynamic, partition.dynamicIndices)
+                && BodyPartition.SameRows(snapshotStatic, partition.staticIndices))
             {
                 keptSnapshots++;
                 return dependency;
@@ -66,6 +71,8 @@ namespace Unity.Physics.Stepping.State
 
             snapshotTaken = false;
             snapshotVersion = version;
+            snapshotEntityDynamics = partition.entityDynamics;
+            snapshotEntityStatics = partition.entityStatics;
             snapshotDynamic.CopyFrom(partition.dynamicIndices.AsArray());
             snapshotStatic.CopyFrom(partition.staticIndices.AsArray());
             queryBodies.ResizeUninitialized(world.NumBodies);
@@ -77,6 +84,7 @@ namespace Unity.Physics.Stepping.State
                 StaticIndices = partition.staticIndices.AsArray(),
                 FirstShapes = queryFirstShapes.AsArray(),
                 QueryShapes = queryShapes,
+                EntityDynamics = partition.entityDynamics,
             }.Schedule(dependency);
 
             return new QuerySnapshot.SnapshotQueryDataJob
@@ -88,6 +96,7 @@ namespace Unity.Physics.Stepping.State
                 QueryBodies = queryBodies.AsArray(),
                 QueryShapes = queryShapes.AsDeferredJobArray(),
                 EngineObjectIdOffset = globals->engineObjectIdOffset,
+                EntityDynamics = partition.entityDynamics,
             }.Schedule(world.NumBodies, 64, found);
         }
 
@@ -101,9 +110,11 @@ namespace Unity.Physics.Stepping.State
         /// Publish the built world and completed snapshot for queries.
         /// Colliders remain valid until the next build acquires the exclusive query lock.
         /// </summary>
-        internal void PublishQueryWorld(WorldData* store, QueryWorld* query, ref PhysicsWorld world)
+        internal void PublishQueryWorld(WorldData* store, QueryWorld* query, ref PhysicsWorld world,
+            bool hasEntityBodies = false)
         {
             query->Collision = world.CollisionWorld;
+            query->Collision.Broadphase.StoreQueriesOnly = hasEntityBodies;
             query->Bodies = queryBodies.GetUnsafeReadOnlyPtr();
             query->Shapes = queryShapes.GetUnsafePtr();
             query->ShapeCount = queryShapes.Length;
@@ -141,7 +152,7 @@ namespace Unity.Physics.Stepping.State
             bool treeReady = store->treeReady != 0;
             store->queryDirty = !partition.motionsMatchStore || (treeReady && trees.sharedRefit->Failed) ? StoreMemory.QueryStale
                 : !treeReady ? StoreMemory.QueryTreePending : 0u;
-            PublishQueryWorld(store, query, ref world);
+            PublishQueryWorld(store, query, ref world, partition.entityDynamics != 0 || partition.entityStatics != 0);
         }
     }
 }

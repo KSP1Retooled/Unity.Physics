@@ -3,10 +3,12 @@ using KSP.Retooled.Physics.Host;
 using KSP.Retooled.Physics.Reports;
 using KSP.Retooled.Physics.Interop;
 using Unity.Burst;
+using Unity.Entities;
 using Unity.Jobs;
 using Unity.Physics;
 using Unity.Physics.Collision.World.Trees;
 using Unity.Physics.Stepping;
+using Unity.Physics.Systems;
 using Unity.Profiling;
 
 namespace KSP.Retooled.Physics.Stepping
@@ -21,6 +23,13 @@ namespace KSP.Retooled.Physics.Stepping
         private static readonly ProfilerMarker StepWaitForSolveMarker = new ProfilerMarker(ProfilerCategory.Physics, "Physics.Step.WaitForSolve");
 
         private readonly struct CurrentKey { }
+
+        internal struct EntityMotionExport
+        {
+            internal bool Enabled;
+            internal EntityQuery Bodies;
+            internal PhysicsWorldExporter.ExportDynamicBodiesJob Job;
+        }
 
         private static readonly SharedStatic<nint> CurrentState = SharedStatic<nint>.GetOrCreate<CurrentKey>();
 
@@ -47,6 +56,12 @@ namespace KSP.Retooled.Physics.Stepping
         }
 
         [BurstCompile]
+        internal static void BuildWorld(float deltaTime, JobHandle* dependency, EntityPhysicsInput* entities)
+        {
+            *dependency = Current->BuildWorld(deltaTime, *dependency, in *entities);
+        }
+
+        [BurstCompile]
         internal static void SortIslands(SimulationSingleton* singleton, SimulationStepInput* input, JobHandle* dependency)
         {
             *dependency = Current->SortIslands(*singleton, ref *input, *dependency);
@@ -65,10 +80,11 @@ namespace KSP.Retooled.Physics.Stepping
         }
 
         [BurstCompile]
-        internal static void FinishStep(Simulation* simulation, float deltaTime)
+        internal static void FinishStep(Simulation* simulation, float deltaTime, JobHandle* systems,
+            EntityMotionExport* export)
         {
             Current->preparedSimulation = null;
-            FinishStep(Current, *simulation, deltaTime, default);
+            FinishStep(Current, *simulation, deltaTime, *systems, in *export);
         }
 
         /// <summary>
@@ -78,6 +94,13 @@ namespace KSP.Retooled.Physics.Stepping
         [BurstCompile]
         internal static int FinishPreparedStep(float deltaTime, JobHandle* systems)
         {
+            EntityMotionExport export = default;
+            return FinishPreparedStep(deltaTime, systems, &export);
+        }
+
+        [BurstCompile]
+        internal static int FinishPreparedStep(float deltaTime, JobHandle* systems, EntityMotionExport* export)
+        {
             Simulation* simulation = Current->preparedSimulation;
             if (simulation == null)
             {
@@ -85,7 +108,7 @@ namespace KSP.Retooled.Physics.Stepping
             }
 
             Current->preparedSimulation = null;
-            FinishStep(Current, *simulation, deltaTime, *systems);
+            FinishStep(Current, *simulation, deltaTime, *systems, in *export);
             return 1;
         }
 
@@ -100,21 +123,38 @@ namespace KSP.Retooled.Physics.Stepping
             }
         }
 
-        private static void FinishStep(StoreStepper* state, Simulation simulation, float deltaTime, JobHandle systems)
+        private static void FinishStep(StoreStepper* state, Simulation simulation, float deltaTime, JobHandle systems,
+            in EntityMotionExport export)
         {
             JobHandle pending = systems;
             bool finished = false;
             try
             {
                 JobHandle contactsReady = state->ScheduleBeforeContacts(ref simulation, deltaTime, ref pending,
-                    out JobHandle snapshot, out JobHandle sleep);
+                    out JobHandle snapshot, out JobHandle sleep, out JobHandle writtenBack);
+                if (export.Enabled)
+                {
+                    var job = export.Job;
+                    PhysicsWorld world = state->World;
+                    job.MotionDatas = world.MotionDatas;
+                    job.MotionVelocities = world.MotionVelocities;
+                    JobHandle exported = job.ScheduleParallel(export.Bodies,
+                        JobHandle.CombineDependencies(systems, writtenBack));
+                    pending = JobHandle.CombineDependencies(pending, exported);
+                }
+
                 JobHandle published = ContactReport.Schedule(state, contactsReady);
                 pending = JobHandle.CombineDependencies(pending, published);
                 JobHandle fallen = state->ScheduleSleep(published, snapshot, sleep);
                 pending = JobHandle.CombineDependencies(pending, fallen);
-
-                using (StepWaitForSolveMarker.Auto())
+                if (state->HasEntityBodies)
                 {
+                    // An entity owner can release its collider as soon as the step returns.
+                    pending = JobHandle.CombineDependencies(pending, state->PendingRefit);
+                }
+
+                {
+                    using var scope = StepWaitForSolveMarker.Auto();
                     pending.Complete();
                 }
 
@@ -126,6 +166,11 @@ namespace KSP.Retooled.Physics.Stepping
                 {
                     pending.Complete();
                 }
+            }
+
+            if (state->HasEntityBodies)
+            {
+                state->RetireRefit();
             }
 
             state->PublishQueries();

@@ -36,6 +36,8 @@ namespace Unity.Physics.Stepping
             /// <summary>Set to 1 if no dynamic body has a flag in <see cref="PosedByWriteBack"/>, and to 0 otherwise.</summary>
             public NativeReference<int> MotionsMatchStore;
 
+            public int AdditionalDynamics;
+
             public void Execute()
             {
                 int count = (int)World->bodyCount;
@@ -68,7 +70,7 @@ namespace Unity.Physics.Stepping
                     }
                 }
 
-                int dynamicCount = DynamicIndices.Length;
+                int dynamicCount = DynamicIndices.Length + AdditionalDynamics;
                 for (int s = 0; s < StaticIndices.Length; s++)
                 {
                     BuiltIndices[StaticIndices[s]] += dynamicCount;
