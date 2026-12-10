@@ -1,4 +1,6 @@
 using Unity.Burst;
+using KSP.Retooled.Physics.Reports;
+using Unity.Collections;
 using Unity.Entities;
 using Unity.Jobs;
 using Unity.Physics;
@@ -16,14 +18,29 @@ namespace KSP.Retooled.Physics.Stepping
     {
         private EntityQuery simulations;
         private EntityQuery dynamics;
+        private EntityQuery contactReceivers;
+        private EntityQuery breakableJoints;
+        private EntityQuery callbacks;
         private PhysicsWorldExporter.ExportPhysicsWorldTypeHandles exportHandles;
 
         public void OnCreate(ref SystemState state)
         {
             state.GetEntityQuery(ComponentType.ReadWrite<PhysicsCollider>());
             state.GetEntityQuery(ComponentType.ReadOnly<PhysicsWorldSingleton>());
+            state.EntityManager.CreateSingleton(default(BodyPhysicsCallbacks));
+            callbacks = state.GetEntityQuery(ComponentType.ReadWrite<BodyPhysicsCallbacks>());
             simulations = state.GetEntityQuery(ComponentType.ReadWrite<SimulationSingleton>());
             dynamics = EntityPhysicsInput.GetDynamics(ref state);
+            using var contacts = new EntityQueryBuilder(Unity.Collections.Allocator.Temp)
+                .WithAllRW<BodyContactEvent>()
+                .WithAllRW<PendingBodyContact>()
+                .WithAllRW<ContactInbox>();
+            contactReceivers = state.GetEntityQuery(contacts);
+            using var joints = new EntityQueryBuilder(Unity.Collections.Allocator.Temp)
+                .WithAllRW<BodyJointBreak>()
+                .WithAll<BodyJointBreakLimits>()
+                .WithOptions(EntityQueryOptions.IgnoreComponentEnabledState);
+            breakableJoints = state.GetEntityQuery(joints);
             exportHandles = new PhysicsWorldExporter.ExportPhysicsWorldTypeHandles(ref state);
         }
 
@@ -33,6 +50,9 @@ namespace KSP.Retooled.Physics.Stepping
             // Reading the singleton would also wait for cleanup. Start post-solve work with the prepared step.
             JobHandle dependency = state.Dependency;
             var export = PrepareExport(ref state, ref dependency);
+            if (StepEntryPoints.Current->IncludeEntityBodies)
+                PrepareCallbacks(ref state, ref export);
+
             float deltaTime = state.WorldUnmanaged.Time.DeltaTime;
             if (StepEntryPoints.FinishPreparedStep(deltaTime, &dependency, &export) == 0)
             {
@@ -42,6 +62,44 @@ namespace KSP.Retooled.Physics.Stepping
             }
 
             state.Dependency = default;
+        }
+
+        private void PrepareCallbacks(ref SystemState state, ref StepEntryPoints.EntityMotionExport export)
+        {
+            ref BodyPhysicsCallbacks output = ref callbacks.GetSingletonRW<BodyPhysicsCallbacks>().ValueRW;
+            output = new BodyPhysicsCallbacks { Step = output.Step + 1 };
+            int jointChunks = breakableJoints.CalculateChunkCount();
+            if (jointChunks != 0)
+            {
+                output.JointBreaks = new NativeStream(jointChunks, state.WorldUpdateAllocator);
+                export.JointBreaks = new EntityJointBreaks
+                {
+                    Enabled = true,
+                    Joints = breakableJoints,
+                    Breaks = state.GetComponentLookup<BodyJointBreak>(),
+                    BreakType = state.GetComponentTypeHandle<BodyJointBreak>(),
+                    LimitType = state.GetComponentTypeHandle<BodyJointBreakLimits>(isReadOnly: true),
+                    Entities = state.GetEntityTypeHandle(),
+                    Notifications = output.JointBreaks,
+                };
+            }
+
+            int contactChunks = contactReceivers.CalculateChunkCount();
+            if (contactChunks != 0)
+            {
+                output.Contacts = new NativeStream(contactChunks, state.WorldUpdateAllocator);
+                export.Contacts = new MixedContactCapture
+                {
+                    Enabled = true,
+                    Receivers = contactReceivers,
+                    Inboxes = state.GetComponentLookup<ContactInbox>(),
+                    Pending = state.GetBufferLookup<PendingBodyContact>(),
+                    EventType = state.GetBufferTypeHandle<BodyContactEvent>(),
+                    PendingType = state.GetBufferTypeHandle<PendingBodyContact>(),
+                    Entities = state.GetEntityTypeHandle(),
+                    Notifications = output.Contacts,
+                };
+            }
         }
 
         private StepEntryPoints.EntityMotionExport PrepareExport(ref SystemState state, ref JobHandle dependency)

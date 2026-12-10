@@ -214,6 +214,141 @@ public sealed class HybridEntityPhysicsTests : PhysicsScene
         throw new System.InvalidOperationException("The native test body has no bound entity.");
     }
 
+    [Test]
+    public void AJointBreakPublishesOnceAndLeavesTheSolver()
+    {
+        Ground();
+        Entity a = CreateBody(new float3(30f, 0f, 0f));
+        Entity b = CreateBody(new float3(32f, 0f, 0f));
+        Entity link = Manager.CreateEntity(typeof(PhysicsWorldIndex), typeof(PhysicsConstrainedBodyPair),
+            typeof(PhysicsJoint));
+        try
+        {
+            var anchor = new BodyFrame(new RigidTransform(quaternion.identity, new float3(2f, 0f, 0f)));
+            Manager.SetComponentData(link, new PhysicsConstrainedBodyPair(a, b, enableCollision: false));
+            Manager.SetComponentData(link, PhysicsJoint.CreateFixed(anchor, BodyFrame.Identity));
+            using var commands = new EntityCommandBuffer(Allocator.Temp);
+            BodyJointBreak.Track(commands, link, new BodyJointBreakLimits { Force = 1f, Torque = float.PositiveInfinity });
+            commands.Playback(Manager);
+            Manager.SetComponentData(a, new PhysicsVelocity { Linear = new float3(4f, 0f, 0f) });
+
+            Simulate();
+            Assert.That(Manager.IsComponentEnabled<BodyJointBreak>(link), Is.True);
+            using EntityQuery callbacks = Manager.CreateEntityQuery(ComponentType.ReadOnly<BodyPhysicsCallbacks>());
+            var events = callbacks.GetSingleton<BodyPhysicsCallbacks>().JointBreaks.AsReader();
+            int records = 0;
+            for (int chunk = 0; chunk < events.ForEachCount; chunk++)
+            {
+                int count = events.BeginForEachIndex(chunk);
+                for (int index = 0; index < count; index++)
+                {
+                    BodyJointBreakNotification record = events.Read<BodyJointBreakNotification>();
+                    Assert.That(record.Joint, Is.EqualTo(link));
+                    Assert.That(record.Break.Force, Is.GreaterThan(1f));
+                    records++;
+                }
+
+                events.EndForEachIndex();
+            }
+
+            Assert.That(records, Is.EqualTo(1));
+            Simulate();
+            Assert.That(SolvedWorld().GetJointIndex(link), Is.EqualTo(-1));
+            Assert.That(callbacks.GetSingleton<BodyPhysicsCallbacks>().JointBreaks.Count(), Is.Zero);
+        }
+        finally
+        {
+            Manager.DestroyEntity(link);
+            Manager.DestroyEntity(a);
+            Manager.DestroyEntity(b);
+            Simulate();
+        }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ContactPhasesIdentifyTheNativeCollider(bool trigger)
+    {
+        var ground = Ground().GetComponent<UnityEngine.BoxCollider>();
+        ground.isTrigger = trigger;
+        ulong nativeId = UnityEngine.EntityId.ToULong(ground.GetEntityId());
+        using var box = BoxCollider.Create(new BoxGeometry { Orientation = quaternion.identity, Size = new float3(1f) });
+        Entity body = CreateBody(new float3(0f, 0.48f, 0f));
+        try
+        {
+            using var commands = new EntityCommandBuffer(Allocator.Temp);
+            BodyContactEvents.Enable(commands, body);
+            commands.AddComponent(body, new PhysicsCollider { Value = box });
+            commands.Playback(Manager);
+            Manager.SetComponentData(body, new PhysicsGravityFactor { Value = 1f });
+
+            Simulate();
+            AssertContact(body, nativeId, trigger, BodyContactPhase.Enter);
+            Simulate();
+            AssertContact(body, nativeId, trigger, BodyContactPhase.Stay);
+
+            Manager.SetComponentData(body, LocalTransform.FromPosition(new float3(32f, 5f, 0f)));
+            Simulate();
+            AssertContact(body, nativeId, trigger, BodyContactPhase.Exit);
+            Simulate();
+            Assert.That(Manager.GetBuffer<BodyContactEvent>(body).Length, Is.Zero);
+        }
+        finally
+        {
+            Manager.DestroyEntity(body);
+            Simulate();
+        }
+    }
+
+    [Test]
+    public void AnEntityJointHoldsItsWorldAnchorUnderGravity()
+    {
+        Ground();
+        float3 position = new(35.5f, 6f, -8f);
+        Entity body = CreateBody(position);
+        Entity link = Manager.CreateEntity(typeof(PhysicsWorldIndex), typeof(PhysicsConstrainedBodyPair),
+            typeof(PhysicsJoint));
+        try
+        {
+            Manager.SetComponentData(link, new PhysicsConstrainedBodyPair(body, Entity.Null, enableCollision: false));
+            var anchor = new BodyFrame(new RigidTransform(quaternion.identity, position));
+            Manager.SetComponentData(link, PhysicsJoint.CreateFixed(BodyFrame.Identity, anchor));
+            Manager.SetComponentData(body, new PhysicsGravityFactor { Value = 1f });
+            Simulate(8);
+
+            PhysicsWorldSingleton world = SolvedState();
+            float3 solved = world.PhysicsWorld.Bodies[world.GetRigidBodyIndex(body)].WorldFromBody.pos;
+            Assert.That(math.distance(solved, position), Is.LessThan(0.002f));
+            LocalTransform transform = Manager.GetComponentData<LocalTransform>(body);
+            Assert.That(math.distance(transform.Position, position), Is.LessThan(0.002f));
+        }
+        finally
+        {
+            Manager.DestroyEntity(link);
+            Manager.DestroyEntity(body);
+            Simulate();
+        }
+    }
+
+    private static void AssertContact(Entity body, ulong collider, bool trigger, BodyContactPhase phase)
+    {
+        DynamicBuffer<BodyContactEvent> events = Manager.GetBuffer<BodyContactEvent>(body);
+        Assert.That(events.Length, Is.EqualTo(1));
+        Assert.That(events[0].OtherNativeCollider, Is.EqualTo(collider));
+        Assert.That(events[0].IsTrigger, Is.EqualTo(trigger));
+        Assert.That(events[0].Phase, Is.EqualTo(phase));
+
+        using EntityQuery callbacks = Manager.CreateEntityQuery(ComponentType.ReadOnly<BodyPhysicsCallbacks>());
+        var published = callbacks.GetSingleton<BodyPhysicsCallbacks>().Contacts.AsReader();
+        Assert.That(published.ForEachCount, Is.EqualTo(1));
+        Assert.That(published.BeginForEachIndex(0), Is.EqualTo(1));
+        BodyContactNotification record = published.Read<BodyContactNotification>();
+        published.EndForEachIndex();
+        Assert.That(record.Body, Is.EqualTo(body));
+        Assert.That(record.Contact.OtherNativeCollider, Is.EqualTo(collider));
+        Assert.That(record.Contact.Phase, Is.EqualTo(phase));
+    }
+
     private static Entity CreateBody(float3 position)
     {
         Entity body = Manager.CreateEntity(typeof(PhysicsWorldIndex), typeof(LocalTransform), typeof(PhysicsVelocity),
@@ -223,9 +358,11 @@ public sealed class HybridEntityPhysicsTests : PhysicsScene
         return body;
     }
 
-    private static PhysicsWorld SolvedWorld()
+    private static PhysicsWorld SolvedWorld() => SolvedState().PhysicsWorld;
+
+    private static PhysicsWorldSingleton SolvedState()
     {
         using EntityQuery worlds = Manager.CreateEntityQuery(ComponentType.ReadOnly<PhysicsWorldSingleton>());
-        return worlds.GetSingleton<PhysicsWorldSingleton>().PhysicsWorld;
+        return worlds.GetSingleton<PhysicsWorldSingleton>();
     }
 }
