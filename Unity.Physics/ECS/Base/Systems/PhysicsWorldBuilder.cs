@@ -191,6 +191,7 @@ namespace Unity.Physics.Systems
                         PhysicsMassOverrideType = componentHandles.PhysicsMassOverrideType,
                         PhysicsDampingType = componentHandles.PhysicsDampingType,
                         PhysicsGravityFactorType = componentHandles.PhysicsGravityFactorType,
+                        ForcesType = componentHandles.BodyForcesType,
                         SimulateType = componentHandles.SimulateType,
 
                         MotionDatas = world.MotionDatas,
@@ -242,8 +243,7 @@ namespace Unity.Physics.Systems
                         JointComponentType = componentHandles.PhysicsJointType,
                         SolverTypeComponentType = componentHandles.PhysicsSolverTypeType,
                         EntityType = componentHandles.EntityType,
-                        Joints = world.Joints,
-                        DefaultStaticBodyIndex = world.Bodies.Length - 1,
+                        Joints = world.DynamicsWorld.InternalJointsList,
                         NumDynamicBodies = numDynamicBodies,
                         EntityBodyIndexMap = world.CollisionWorld.EntityBodyIndexMap,
                         EntityJointIndexMap = world.DynamicsWorld.EntityJointIndexMap.AsParallelWriter(),
@@ -347,6 +347,7 @@ namespace Unity.Physics.Systems
                 PhysicsMassOverrideType = physicsData.ComponentHandles.PhysicsMassOverrideType,
                 PhysicsDampingType = physicsData.ComponentHandles.PhysicsDampingType,
                 PhysicsGravityFactorType = physicsData.ComponentHandles.PhysicsGravityFactorType,
+                ForcesType = physicsData.ComponentHandles.BodyForcesType,
                 SimulateType = physicsData.ComponentHandles.SimulateType,
 
                 MotionDatas = physicsData.PhysicsWorld.MotionDatas,
@@ -381,6 +382,7 @@ namespace Unity.Physics.Systems
                 PhysicsMassOverrideType = physicsData.ComponentHandles.PhysicsMassOverrideType,
                 PhysicsDampingType = physicsData.ComponentHandles.PhysicsDampingType,
                 PhysicsGravityFactorType = physicsData.ComponentHandles.PhysicsGravityFactorType,
+                ForcesType = physicsData.ComponentHandles.BodyForcesType,
                 SimulateType = physicsData.ComponentHandles.SimulateType,
 
                 MotionDatas = physicsData.PhysicsWorld.MotionDatas,
@@ -509,6 +511,7 @@ namespace Unity.Physics.Systems
                     PhysicsMassOverrideType = componentHandles.PhysicsMassOverrideType,
                     PhysicsDampingType = componentHandles.PhysicsDampingType,
                     PhysicsGravityFactorType = componentHandles.PhysicsGravityFactorType,
+                    ForcesType = componentHandles.BodyForcesType,
                     SimulateType = componentHandles.SimulateType,
 
                     MotionDatas = world.MotionDatas,
@@ -550,8 +553,7 @@ namespace Unity.Physics.Systems
                     JointComponentType = componentHandles.PhysicsJointType,
                     SolverTypeComponentType = componentHandles.PhysicsSolverTypeType,
                     EntityType = componentHandles.EntityType,
-                    Joints = world.Joints,
-                    DefaultStaticBodyIndex = world.Bodies.Length - 1,
+                    Joints = world.DynamicsWorld.InternalJointsList,
                     NumDynamicBodies = numDynamicBodies,
                     EntityBodyIndexMap = world.CollisionWorld.EntityBodyIndexMap,
                     EntityJointIndexMap = world.DynamicsWorld.EntityJointIndexMap.AsParallelWriter(),
@@ -606,7 +608,7 @@ namespace Unity.Physics.Systems
         #region Jobs
 
         [BurstCompile]
-        private static class Jobs
+        internal static class Jobs
         {
             [BurstCompile]
             internal struct CheckStaticBodyChangesJob : IJobChunk
@@ -747,6 +749,7 @@ namespace Unity.Physics.Systems
                             Scale = scale,
                             Collider = hasChunkPhysicsColliderType ? chunkColliders[i].Value : default,
                             Entity = chunkEntities[i],
+                            EntityOwned = true,
                             CustomTags = hasChunkPhysicsCustomTagsType ? chunkCustomTags[i].Value : (byte)0,
                             SolverType = solverType
                         };
@@ -767,6 +770,12 @@ namespace Unity.Physics.Systems
                 [ReadOnly] public ComponentTypeHandle<PhysicsGravityFactor> PhysicsGravityFactorType;
                 [ReadOnly] public ComponentTypeHandle<Simulate> SimulateType;
 
+                public int FirstMotionIndex;
+                public bool UseStepForces;
+                public float3 StepGravity;
+                public float StepTime;
+                public ComponentTypeHandle<BodyForces> ForcesType;
+
                 [NativeDisableParallelForRestriction] public NativeArray<MotionData> MotionDatas;
                 [NativeDisableParallelForRestriction] public NativeArray<MotionVelocity> MotionVelocities;
                 [ReadOnly] public NativeArray<int> ChunkBaseEntityIndices;
@@ -781,7 +790,12 @@ namespace Unity.Physics.Systems
                     NativeArray<PhysicsDamping> chunkDampings = chunk.GetNativeArray(ref PhysicsDampingType);
                     NativeArray<PhysicsGravityFactor> chunkGravityFactors = chunk.GetNativeArray(ref PhysicsGravityFactorType);
 
-                    int motionStart = firstEntityIndexInQuery;
+                    int motionStart = FirstMotionIndex + firstEntityIndexInQuery;
+                    NativeArray<BodyForces> forces = default;
+                    if (UseStepForces && chunk.Has(ref ForcesType))
+                    {
+                        forces = chunk.GetNativeArray(ref ForcesType);
+                    }
 
                     bool hasChunkPhysicsGravityFactorType = chunkGravityFactors.IsCreated;
                     bool hasChunkPhysicsDampingType = chunkDampings.IsCreated;
@@ -826,6 +840,23 @@ namespace Unity.Physics.Systems
                         if (hasChunkLocalTransformType)
                         {
                             mass = mass.ApplyScale(chunkLocalTransforms[i].Scale);
+                        }
+
+                        if (forces.IsCreated)
+                        {
+                            if (!isKinematic)
+                            {
+                                BodyForces queued = forces[i];
+                                queued.Consume(ref velocity, in mass, chunkLocalTransforms[i].Rotation, StepTime);
+                            }
+
+                            forces[i] = default;
+                        }
+
+                        if (UseStepForces)
+                        {
+                            velocity.Linear += StepGravity * (gravityFactor * StepTime);
+                            gravityFactor = 0.0f;
                         }
 
                         MotionVelocities[motionIndex] = new MotionVelocity
@@ -885,7 +916,7 @@ namespace Unity.Physics.Systems
             }
 
             [BurstCompile]
-            internal struct CreateJoints : IJobChunk
+            internal unsafe struct CreateJoints : IJobChunk
             {
                 [ReadOnly] public ComponentTypeHandle<PhysicsConstrainedBodyPair> ConstrainedBodyPairComponentType;
                 [ReadOnly] public ComponentTypeHandle<PhysicsJoint> JointComponentType;
@@ -894,12 +925,10 @@ namespace Unity.Physics.Systems
                 [ReadOnly] public int NumDynamicBodies;
                 [ReadOnly] public NativeParallelHashMap<Entity, int> EntityBodyIndexMap;
 
-                [WriteOnly, NativeDisableParallelForRestriction] public NativeArray<Joint> Joints;
+                [WriteOnly, NativeDisableContainerSafetyRestriction] public NativeList<Joint> Joints;
                 [NativeDisableParallelForRestriction] public NativeParallelHashMap<Entity, int>.ParallelWriter EntityJointIndexMap;
 
                 [ReadOnly] public NativeArray<int> ChunkBaseEntityIndices;
-
-                public int DefaultStaticBodyIndex;
 
                 public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask)
                 {
@@ -918,34 +947,16 @@ namespace Unity.Physics.Systems
                         var bodyPair = chunkBodyPair[i];
                         var entityA = bodyPair.EntityA;
                         var entityB = bodyPair.EntityB;
-                        Assert.IsTrue(entityA != entityB);
-
                         PhysicsJoint joint = chunkJoint[i];
 
-                        // TODO find a reasonable way to look up the constraint body indices
-                        // - stash body index in a component on the entity? But we don't have random access to Entity data in a job
-                        // - make a map from entity to rigid body index? Sounds bad and I don't think there is any NativeArray-based map data structure yet
-
-                        // If one of the entities is null, use the default static entity
-                        var pair = new BodyIndexPair
+                        // The builder maps Entity.Null to the world anchor.
+                        BodyIndexPair pair = BodyIndexPair.Invalid;
+                        if (entityA != entityB
+                            && EntityBodyIndexMap.TryGetValue(entityA, out int indexA)
+                            && EntityBodyIndexMap.TryGetValue(entityB, out int indexB)
+                            && (indexA < NumDynamicBodies || indexB < NumDynamicBodies))
                         {
-                            BodyIndexA = entityA == Entity.Null ? DefaultStaticBodyIndex : -1,
-                            BodyIndexB = entityB == Entity.Null ? DefaultStaticBodyIndex : -1,
-                        };
-
-                        // Find the body indices
-                        pair.BodyIndexA = EntityBodyIndexMap.TryGetValue(entityA, out var idxA) ? idxA : -1;
-                        pair.BodyIndexB = EntityBodyIndexMap.TryGetValue(entityB, out var idxB) ? idxB : -1;
-
-                        bool isInvalid = false;
-                        // Invalid if we have not found the body indices...
-                        isInvalid |= (pair.BodyIndexA == -1 || pair.BodyIndexB == -1);
-                        // ... or if we are constraining two static bodies
-                        // Mark static-static invalid since they are not going to affect simulation in any way.
-                        isInvalid |= (pair.BodyIndexA >= NumDynamicBodies && pair.BodyIndexB >= NumDynamicBodies);
-                        if (isInvalid)
-                        {
-                            pair = BodyIndexPair.Invalid;
+                            pair = new BodyIndexPair { BodyIndexA = indexA, BodyIndexB = indexB };
                         }
 
                         var solverType = Solver.kDefaultSolverType;
@@ -954,7 +965,7 @@ namespace Unity.Physics.Systems
                             solverType = chunkSolverType[i].Value;
                         }
 
-                        Joints[firstEntityIndex + i] = new Joint
+                        Joints.GetUnsafeList()->Ptr[firstEntityIndex + i] = new Joint
                         {
                             BodyPair = pair,
                             Entity = chunkEntities[i],
@@ -963,7 +974,8 @@ namespace Unity.Physics.Systems
                             AFromJoint = joint.BodyAFromJoint.AsMTransform(),
                             BFromJoint = joint.BodyBFromJoint.AsMTransform(),
                             Version = joint.Version,
-                            Constraints = joint.m_Constraints
+                            Constraints = joint.m_Constraints,
+                            EntityOwned = true,
                         };
                         EntityJointIndexMap.TryAdd(chunkEntities[i], firstEntityIndex + i);
                     }

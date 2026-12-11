@@ -35,17 +35,22 @@ namespace Unity.Physics.Collision.Queries.Snapshot
 
             public NativeList<QueryShape> QueryShapes;
 
+            public int EntityDynamics;
+
             public void Execute()
             {
                 int count = 0;
-                for (int i = 0; i < FirstShapes.Length; i++)
+                for (int i = 0; i < DynamicIndices.Length; i++)
                 {
                     FirstShapes[i] = count;
-                    int row = StoreRow(DynamicIndices, StaticIndices, i);
-                    if (row >= 0)
-                    {
-                        count += (int)Store[row].shapeCount;
-                    }
+                    count += (int)Store[DynamicIndices[i]].shapeCount;
+                }
+
+                int firstStatic = DynamicIndices.Length + EntityDynamics;
+                for (int i = 0; i < StaticIndices.Length; i++)
+                {
+                    FirstShapes[firstStatic + i] = count;
+                    count += (int)Store[StaticIndices[i]].shapeCount;
                 }
 
                 QueryShapes.ResizeUninitialized(count);
@@ -54,15 +59,21 @@ namespace Unity.Physics.Collision.Queries.Snapshot
             /// <summary>
             /// Map a built index to its store row, or -1 for the anchor. Dynamic bodies precede statics and the anchor.
             /// </summary>
-            internal static int StoreRow(NativeArray<int> dynamicIndices, NativeArray<int> staticIndices, int builtIndex)
+            internal static int StoreRow(NativeArray<int> dynamicIndices, NativeArray<int> staticIndices, int builtIndex,
+                int entityDynamics = 0)
             {
                 if (builtIndex < dynamicIndices.Length)
                 {
                     return dynamicIndices[builtIndex];
                 }
 
-                builtIndex -= dynamicIndices.Length;
-                return builtIndex < staticIndices.Length ? staticIndices[builtIndex] : -1;
+                builtIndex -= dynamicIndices.Length + entityDynamics;
+                if ((uint)builtIndex >= (uint)staticIndices.Length)
+                {
+                    return -1;
+                }
+
+                return staticIndices[builtIndex];
             }
         }
     }

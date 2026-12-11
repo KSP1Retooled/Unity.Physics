@@ -59,6 +59,9 @@ namespace KSP.Retooled.Physics
 #endif
         private static bool attached;
         private static World entityWorld;
+        private static EntityQuery entityPhysics;
+        private static PhysicsScene defaultPhysicsScene;
+        private static WorldData* defaultPhysicsWorld;
 
         /// <summary>
         /// Number of bodies processed by the Mono force job while Burst compilation is pending.
@@ -218,6 +221,8 @@ namespace KSP.Retooled.Physics
             }
 
             entityWorld = world;
+            entityPhysics = world.EntityManager.CreateEntityQuery(
+                ComponentType.ReadOnly<Unity.Physics.PhysicsWorldIndex>());
             if (attached)
             {
                 BodyEntities.Bind(world.EntityManager);
@@ -234,7 +239,9 @@ namespace KSP.Retooled.Physics
                 return;
             }
 
+            entityPhysics.Dispose();
             entityWorld = null;
+            defaultPhysicsWorld = null;
             if (BodyEntities.Bound)
             {
                 BodyEntities.Unbind();
@@ -461,6 +468,9 @@ namespace KSP.Retooled.Physics
 
         private static void ReleaseWorld(WorldData* world)
         {
+            if (defaultPhysicsWorld == world)
+                defaultPhysicsWorld = null;
+
             lock (Worlds)
             {
                 IntPtr key = (IntPtr)world;
@@ -470,6 +480,21 @@ namespace KSP.Retooled.Physics
                     Worlds.Remove(key);
                 }
             }
+        }
+
+        private static bool IsDefaultPhysicsWorld(WorldData* world)
+        {
+            PhysicsScene scene = UnityEngine.Physics.defaultPhysicsScene;
+            if (defaultPhysicsWorld == null || scene != defaultPhysicsScene)
+            {
+                if (!scene.IsValid())
+                    return false;
+
+                defaultPhysicsScene = scene;
+                defaultPhysicsWorld = WorldCommands.ResolveScene(scene);
+            }
+
+            return defaultPhysicsWorld == world;
         }
 
         [MonoPInvokeCallback(typeof(ManagedCallbacks.SimulateCallback))]
@@ -482,7 +507,10 @@ namespace KSP.Retooled.Physics
             {
                 NoteStep();
                 state = StateOf(world);
-                state.Step(entityWorld?.GetExistingSystemManaged<PhysicsSystemGroup>(), deltaTime);
+                bool includeEntities = entityWorld != null
+                    && (defaultPhysicsWorld == world || !entityPhysics.IsEmptyIgnoreFilter)
+                    && IsDefaultPhysicsWorld(world);
+                state.Step(entityWorld?.GetExistingSystemManaged<PhysicsSystemGroup>(), deltaTime, includeEntities);
             }
             catch (Exception e)
             {

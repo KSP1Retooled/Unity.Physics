@@ -1280,7 +1280,13 @@ namespace Unity.Physics.Dynamics.Solver.Forest
 
             if (run.RigidBodies != null && world < run.RigidBodyCount && !run.Caps.KeyByWorldIndex)
             {
-                return Mix(((ulong)(uint)run.RigidBodies[world].Entity.Version << 2) | 2);
+                RigidBody body = run.RigidBodies[world];
+                if (body.EntityOwned)
+                {
+                    return Mix(ForestIsland.BodyIdentity(run.RigidBodies, run.RigidBodyCount, world));
+                }
+
+                return Mix(((ulong)(uint)body.Entity.Version << 2) | 2);
             }
 
             // Without the bodies, a body that does not move is known by its index among the bodies that do not move,

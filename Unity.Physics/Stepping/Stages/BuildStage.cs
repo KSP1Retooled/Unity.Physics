@@ -35,16 +35,24 @@ namespace Unity.Physics.Stepping.Stages
 
         private static JobHandle BuildBodies(WorldData* store, ref PhysicsWorld world, ref BodyPartition partition,
             ref StaticRows staticRows, ref TreeState trees, ref ColliderState colliders, ref bool builtWhole,
-            float deltaTime, JobHandle dependency)
+            float deltaTime, JobHandle dependency, in EntityPhysicsInput entities, out JobHandle bodiesBuilt)
         {
             using (BuildPartitionMarker.Auto())
             {
-                partition.Rebuild(store);
+                bool hadEntityStatics = partition.entityStatics != 0;
+                partition.Rebuild(store, entities.DynamicCount, entities.StaticCount);
+                partition.entityJoints = entities.JointCount;
 
                 // Indices in the static tree are relative to the static bodies. Queries and pair finding add the number
                 // of dynamic bodies, so only changes to static bodies require rebuilding this tree.
                 staticRows.NoteBuild(store, ref builtWhole);
                 trees.treeMatchesHeld = builtWhole;
+                if (hadEntityStatics || entities.StaticCount != 0)
+                {
+                    staticRows.staticsChanged = true;
+                    trees.treeMatchesHeld = false;
+                }
+
                 builtWhole = false;
             }
 
@@ -52,7 +60,7 @@ namespace Unity.Physics.Stepping.Stages
             // valid.
             bool compareBodies = trees.CanCompareBounds(ref world, ref partition);
             int dynamicBefore = world.NumDynamicBodies;
-            bool keepStaticRows = staticRows.KeepsStaticRows(ref world, ref partition);
+            bool keepStaticRows = entities.IsEmpty && staticRows.KeepsStaticRows(ref world, ref partition);
 
             // Reset the world with no joints. The joint build job fills them later.
             // Unity Physics schedules jobs that read the joints through deferred arrays before it knows the count.
@@ -60,8 +68,8 @@ namespace Unity.Physics.Stepping.Stages
             bool checkMemory = StepCacheSwitches.MemoryChecks;
             using (BuildResetMarker.Auto())
             {
-                keptBodies = world.ResetAndKeepBodies(partition.staticIndices.Length + 1, partition.dynamicIndices.Length, 0,
-                    checkMemory, out NativeArray<RigidBody> replaced);
+                keptBodies = world.ResetAndKeepBodies(partition.StaticCount + 1, partition.DynamicCount,
+                    entities.JointCount, checkMemory, out NativeArray<RigidBody> replaced);
                 if (checkMemory)
                 {
                     staticRows.QuarantineReplacedBodies(replaced, deltaTime > 0.0f);
@@ -90,9 +98,19 @@ namespace Unity.Physics.Stepping.Stages
                     Same = boundsView.Same,
                     CompareBodies = compareBodies,
                     KeepStatics = keepStaticRows,
+                    EntityDynamics = entities.DynamicCount,
+                    EntityStatics = entities.StaticCount,
+                    IndexBodies = !entities.IsEmpty,
+                    BodyIndex = world.CollisionWorld.EntityBodyIndexMap.AsParallelWriter(),
                 };
 
-                JobHandle bodiesBuilt = bodiesJob.Schedule(bodiesJob.Count, ParallelBatchSize, dependency);
+                bodiesBuilt = bodiesJob.Schedule(bodiesJob.Count, ParallelBatchSize, dependency);
+                if (!entities.IsEmpty)
+                {
+                    bodiesBuilt = entities.ScheduleBodies(ref world, partition.dynamicIndices.Length,
+                        partition.staticIndices.Length, deltaTime, bodiesBuilt);
+                }
+
                 if (checkMemory)
                 {
                     bodiesBuilt.Complete();
@@ -107,7 +125,8 @@ namespace Unity.Physics.Stepping.Stages
         }
 
         private static JobHandle BuildJoints(WorldData* store, ref PhysicsWorld world, ref BodyPartition partition,
-            ref JointBuildState jointState, ref VesselState vessels, ref uint stepCount, float deltaTime, JobHandle dependency)
+            ref JointBuildState jointState, ref VesselState vessels, ref uint stepCount, float deltaTime,
+            JobHandle dependency, in EntityPhysicsInput entities, JobHandle bodiesBuilt)
         {
             // Queries need no solver joints. During simulation, joint builds wait for collider jobs that write
             // body flags.
@@ -135,8 +154,8 @@ namespace Unity.Physics.Stepping.Stages
                     Written = jointState.jointsWritten.AsDeferredJobArray(),
                     Groups = jointState.jointGroups.AsDeferredJobArray(),
                     Members = jointState.jointGroupMembers.AsDeferredJobArray(),
-                    DynamicCount = partition.dynamicIndices.Length,
-                    AnchorIndex = partition.dynamicIndices.Length + partition.staticIndices.Length,
+                    DynamicCount = partition.DynamicCount,
+                    AnchorIndex = world.NumBodies - 1,
                     DeltaTime = deltaTime,
                     Roles = jointState.jointRoles.AsDeferredJobArray(),
                     Locking = ForestSwitches.Locking,
@@ -153,6 +172,7 @@ namespace Unity.Physics.Stepping.Stages
                 {
                     Written = jointState.jointsWritten,
                     Output = world.DynamicsWorld.InternalJointsList,
+                    EntityJointCount = entities.JointCount,
                 }.Schedule(emitted);
 
                 JobHandle copied = new JointGrouping.CopyJointsJob
@@ -163,6 +183,11 @@ namespace Unity.Physics.Stepping.Stages
                 }.Schedule(jointState.jointsWritten, CopyBatchSize, laidOut);
 
                 joints = stream.Dispose(copied);
+                if (entities.JointCount != 0)
+                {
+                    JobHandle entityJoints = entities.ScheduleJoints(ref world, laidOut, bodiesBuilt);
+                    joints = JobHandle.CombineDependencies(joints, entityJoints);
+                }
             }
 
             return joints;
@@ -190,7 +215,7 @@ namespace Unity.Physics.Stepping.Stages
                 MotionVelocities = world.MotionVelocities,
                 BuiltIndices = partition.builtIndices.AsArray(),
                 Joints = world.DynamicsWorld.InternalJointsList,
-                AnchorIndex = partition.dynamicIndices.Length + partition.staticIndices.Length,
+                AnchorIndex = world.NumBodies - 1,
                 DeltaTime = deltaTime,
             }.Schedule(JobHandle.CombineDependencies(broadphase, joints));
             world.DynamicsWorld.JointsBuilt = wheels;
@@ -201,7 +226,8 @@ namespace Unity.Physics.Stepping.Stages
         internal static JobHandle BuildWorld(WorldData* store, StoreGlobals* globals, ref PhysicsWorld world,
             ref BodyPartition partition, ref StaticRows staticRows, ref TreeState trees,
             ref JointBuildState jointState, ref VesselState vessels, ref ColliderState colliders,
-            ref JobHandle forcesApplied, ref bool builtWhole, ref uint stepCount, float deltaTime, JobHandle dependency)
+            ref JobHandle forcesApplied, ref bool builtWhole, ref uint stepCount, float deltaTime, JobHandle dependency,
+            in EntityPhysicsInput entities)
         {
             using var span = StepScheduleMarker.Auto();
 
@@ -212,9 +238,9 @@ namespace Unity.Physics.Stepping.Stages
             // An interrupted step may leave vessel fill jobs running. Finish them before resizing vessel lists.
             vessels.vesselsFilled.Complete();
             JobHandle broadphase = BuildBodies(store, ref world, ref partition, ref staticRows, ref trees,
-                ref colliders, ref builtWhole, deltaTime, collidersReady);
+                ref colliders, ref builtWhole, deltaTime, collidersReady, in entities, out JobHandle bodiesBuilt);
             JobHandle joints = BuildJoints(store, ref world, ref partition, ref jointState, ref vessels,
-                ref stepCount, deltaTime, collidersReady);
+                ref stepCount, deltaTime, collidersReady, in entities, bodiesBuilt);
 
             using (BuildScheduleBroadphaseMarker.Auto())
             {
@@ -257,7 +283,8 @@ namespace Unity.Physics.Stepping.Stages
         {
             // The last build is still valid except for the poses of static bodies. The query snapshot contains no data
             // that depends on a pose.
-            if (queries.CanUpdateStaticPoses(store, globals, ref colliders))
+            if (partition.entityDynamics == 0 && partition.entityStatics == 0
+                && queries.CanUpdateStaticPoses(store, globals, ref colliders))
             {
                 PoseStatics(store, ref world, ref partition, ref staticRows, ref trees, ref colliders);
                 queries.PublishQueryWorld(store, query, ref world);
@@ -271,7 +298,7 @@ namespace Unity.Physics.Stepping.Stages
             // The query build also waits for any vessel work left by the prior step.
             vesselsFilled.Complete();
             JobHandle broadphase = BuildBodies(store, ref world, ref partition, ref staticRows, ref trees,
-                ref colliders, ref queries.builtWhole, 0.0f, collidersReady);
+                ref colliders, ref queries.builtWhole, 0.0f, collidersReady, default, out _);
             queries.ScheduleQuerySnapshot(store, globals, ref world, ref partition, broadphase).Complete();
             broadphase.Complete();
             trees.MarkBoundsCurrent();

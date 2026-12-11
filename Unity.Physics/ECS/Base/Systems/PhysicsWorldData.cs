@@ -57,6 +57,7 @@ namespace Unity.Physics.Systems
                 PhysicsMassOverrideType = systemState.GetComponentTypeHandle<PhysicsMassOverride>(true);
                 PhysicsDampingType = systemState.GetComponentTypeHandle<PhysicsDamping>(true);
                 PhysicsGravityFactorType = systemState.GetComponentTypeHandle<PhysicsGravityFactor>(true);
+                BodyForcesType = systemState.GetComponentTypeHandle<BodyForces>(false);
                 PhysicsCustomTagsType = systemState.GetComponentTypeHandle<PhysicsCustomTags>(true);
                 PhysicsSolverTypeType = systemState.GetComponentTypeHandle<PhysicsSolverType>(true);
                 PhysicsConstrainedBodyPairType = systemState.GetComponentTypeHandle<PhysicsConstrainedBodyPair>(true);
@@ -90,6 +91,7 @@ namespace Unity.Physics.Systems
                 PhysicsMassOverrideType.Update(ref systemState);
                 PhysicsDampingType.Update(ref systemState);
                 PhysicsGravityFactorType.Update(ref systemState);
+                BodyForcesType.Update(ref systemState);
                 PhysicsCustomTagsType.Update(ref systemState);
                 PhysicsSolverTypeType.Update(ref systemState);
                 PhysicsConstrainedBodyPairType.Update(ref systemState);
@@ -116,6 +118,7 @@ namespace Unity.Physics.Systems
             internal ComponentTypeHandle<PhysicsMassOverride> PhysicsMassOverrideType;
             internal ComponentTypeHandle<PhysicsDamping> PhysicsDampingType;
             internal ComponentTypeHandle<PhysicsGravityFactor> PhysicsGravityFactorType;
+            internal ComponentTypeHandle<BodyForces> BodyForcesType;
             internal ComponentTypeHandle<PhysicsCustomTags> PhysicsCustomTagsType;
             internal ComponentTypeHandle<PhysicsSolverType> PhysicsSolverTypeType;
             internal ComponentTypeHandle<PhysicsConstrainedBodyPair> PhysicsConstrainedBodyPairType;

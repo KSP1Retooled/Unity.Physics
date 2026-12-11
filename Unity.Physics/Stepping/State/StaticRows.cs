@@ -174,7 +174,7 @@ namespace Unity.Physics.Stepping.State
                 }
             }
 
-            if (index + 1 != bodies.Length)
+            if (index + partition.entityStatics + 1 != bodies.Length)
             {
                 throw new InvalidOperationException("The number of built statics and the anchor differs from the store.");
             }

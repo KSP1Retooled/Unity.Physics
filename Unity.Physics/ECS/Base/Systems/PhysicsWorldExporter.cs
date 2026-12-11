@@ -128,6 +128,7 @@ namespace Unity.Physics.Systems
             [ReadOnly] public NativeArray<MotionVelocity> MotionVelocities;
             [ReadOnly] public NativeArray<MotionData> MotionDatas;
             [ReadOnly] public NativeArray<int> ChunkBaseEntityIndices;
+            public int FirstMotionIndex;
 
             public ComponentTypeHandle<LocalTransform> LocalTransformType;
 
@@ -136,7 +137,7 @@ namespace Unity.Physics.Systems
 
             public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask)
             {
-                int entityStartIndex = ChunkBaseEntityIndices[unfilteredChunkIndex];
+                int entityStartIndex = FirstMotionIndex + ChunkBaseEntityIndices[unfilteredChunkIndex];
 
                 var chunkLocalTransforms = chunk.GetNativeArray(ref LocalTransformType);
 

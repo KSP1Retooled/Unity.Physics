@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using Unity.Burst;
 using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
@@ -76,6 +77,16 @@ namespace Unity.Physics.Dynamics.Contacts
             [NativeDisableUnsafePtrRestriction]
             public RigidBody* Bodies;
 
+            [NativeDisableUnsafePtrRestriction]
+            public int* MixedWakes;
+
+            [NativeDisableUnsafePtrRestriction]
+            public MotionVelocity* Motions;
+
+            public int NativeDynamics;
+            public int DynamicCount;
+            public float ContactTolerance;
+
             [ReadOnly]
             public NativeHashMap<PersistentManifoldKey, float> LastImpulses;
 
@@ -97,11 +108,18 @@ namespace Unity.Physics.Dynamics.Contacts
                     ContactHeader* header = (ContactHeader*)reader.ReadUnsafePtr(sizeof(ContactHeader));
                     bool kept = Begin(ref *header, ref output.Records, output.Points.Length, out float touchDistance,
                         out MeshFace face);
+                    int wake = MixedWakeTarget(*header);
                     for (int i = 0; i < header->NumContacts; i++)
                     {
                         var point = (Unity.Physics.ContactPoint*)reader.ReadUnsafePtr(sizeof(Unity.Physics.ContactPoint));
                         if (!kept)
                         {
+                            if (wake >= 0 && point->Distance <= ContactTolerance)
+                            {
+                                Interlocked.Exchange(ref MixedWakes[wake + 1], 1);
+                                wake = -1;
+                            }
+
                             continue;
                         }
 
@@ -129,6 +147,44 @@ namespace Unity.Physics.Dynamics.Contacts
                 reader.EndForEachIndex();
             }
 
+            private int MixedWakeTarget(in ContactHeader header)
+            {
+                if (MixedWakes == null || (header.JacobianFlags & (JacobianFlags.Disabled | JacobianFlags.IsTrigger)) != 0)
+                {
+                    return -1;
+                }
+
+                int a = header.BodyPair.BodyIndexA;
+                int b = header.BodyPair.BodyIndexB;
+                if (a < NativeDynamics && b >= NativeDynamics && b < DynamicCount)
+                {
+                    return WakeIfMoving(a, b);
+                }
+
+                if (b < NativeDynamics && a >= NativeDynamics && a < DynamicCount)
+                {
+                    return WakeIfMoving(b, a);
+                }
+
+                return -1;
+            }
+
+            private int WakeIfMoving(int native, int entity)
+            {
+                ref BodyData body = ref Store[Bodies[native].Entity.Index];
+                if ((body.flags & BodyFlags.Sleeping) == 0)
+                {
+                    return -1;
+                }
+
+                if (WakePropagation.EntityMoves(Motions[entity]))
+                {
+                    return native;
+                }
+
+                return -1;
+            }
+
             /// <summary>
             /// Starts a manifold record. Returns false if the manifold is disabled or skipped.
             /// </summary>
@@ -139,6 +195,16 @@ namespace Unity.Physics.Dynamics.Contacts
                 face = default;
                 RigidBody bodyA = Bodies[header.BodyPair.BodyIndexA];
                 RigidBody bodyB = Bodies[header.BodyPair.BodyIndexB];
+                if (bodyA.EntityOwned || bodyB.EntityOwned)
+                {
+                    if ((header.JacobianFlags & (JacobianFlags.IsTrigger | JacobianFlags.Disabled)) == 0)
+                    {
+                        header.JacobianFlags |= JacobianFlags.EnableCollisionEvents;
+                    }
+
+                    return false;
+                }
+
                 ColliderKey keyA = header.ColliderKeys.ColliderKeyA;
                 ColliderKey keyB = header.ColliderKeys.ColliderKeyB;
                 ShapeData* shapeA = ShapeOf(bodyA, keyA, out int indexA);

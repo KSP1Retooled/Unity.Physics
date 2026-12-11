@@ -36,7 +36,11 @@ namespace Unity.Physics.Dynamics.Solver.Islands.Scheduling
                     record.Path |= Paths[i];
                     for (int j = start; j < end; j++)
                     {
-                        Output[RigidBodies[Bodies[j]].Entity.Index] = record;
+                        RigidBody body = RigidBodies[Bodies[j]];
+                        if (!body.EntityOwned)
+                        {
+                            Output[body.Entity.Index] = record;
+                        }
                     }
                 }
             }

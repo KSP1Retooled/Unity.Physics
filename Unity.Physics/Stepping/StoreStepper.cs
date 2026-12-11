@@ -113,6 +113,11 @@ namespace Unity.Physics.Stepping
         /// <summary>The index of each store body in the built world.</summary>
         internal readonly NativeList<int> BuiltIndices => Partition.builtIndices;
 
+        internal bool IncludeEntityBodies;
+        internal readonly int NativeDynamicCount => Partition.dynamicIndices.Length;
+        internal readonly int EntityDynamicCount => Partition.entityDynamics;
+        internal readonly bool HasEntityBodies => Partition.entityDynamics != 0 || Partition.entityStatics != 0;
+
         internal readonly int StaticsChanged => StaticBodies.staticsChanged ? 1 : 0;
 
         /// <summary>The settings that the simulation systems use to build their input for a step.</summary>
@@ -136,11 +141,11 @@ namespace Unity.Physics.Stepping
         }
 
         /// <summary>Builds the bodies, joints and broadphase for the simulation systems to advance.</summary>
-        internal JobHandle BuildWorld(float deltaTime, JobHandle dependency)
+        internal JobHandle BuildWorld(float deltaTime, JobHandle dependency, in EntityPhysicsInput entities = default)
         {
             return BuildStage.BuildWorld(store, globals, ref world, ref Partition, ref StaticBodies, ref Trees,
                 ref Joints, ref VesselData, ref Colliders, ref forcesApplied, ref Queries.builtWhole,
-                ref Contacts.stepCount, deltaTime, dependency);
+                ref Contacts.stepCount, deltaTime, dependency, in entities);
         }
 
         /// <summary>The store updated by this simulation state. Used by tests.</summary>
@@ -205,11 +210,12 @@ namespace Unity.Physics.Stepping
         /// Writes back the solved world and prepares contact reports, query publication and sleep.
         /// </summary>
         internal JobHandle ScheduleBeforeContacts(ref Simulation simulation, float deltaTime, ref JobHandle pending,
-            out JobHandle snapshot, out JobHandle sleep)
+            out JobHandle snapshot, out JobHandle sleep, out JobHandle writtenBack)
         {
             return FinishStage.ScheduleBeforeContacts(store, globals, ref world, ref Partition, ref Joints,
                 ref VesselData, ref Contacts, ref Sleep, ref Trees, ref Queries, warmStartsIndexed,
-                counters, RecorderRestoredMotion, ref simulation, deltaTime, ref pending, out snapshot, out sleep);
+                counters, RecorderRestoredMotion, ref simulation, deltaTime, ref pending, out snapshot, out sleep,
+                out writtenBack);
         }
 
         internal JobHandle ScheduleSleep(JobHandle published, JobHandle snapshot, JobHandle sleep)
@@ -242,6 +248,10 @@ namespace Unity.Physics.Stepping
         /// Call this outside jobs. Query jobs use HelpPendingRefit.
         /// </summary>
         internal void FinishPendingRefit() => Trees.FinishPendingRefit(store);
+
+        internal readonly JobHandle PendingRefit => Trees.PendingRefit;
+
+        internal void RetireRefit() => Trees.RetireRefit(store);
 
         /// <summary>
         /// Finish pending refit work without completing a job handle, for callers already inside a job.
