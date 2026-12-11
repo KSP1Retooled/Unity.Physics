@@ -58,10 +58,12 @@ namespace Unity.Physics.Systems
                 PhysicsDampingType = systemState.GetComponentTypeHandle<PhysicsDamping>(true);
                 PhysicsGravityFactorType = systemState.GetComponentTypeHandle<PhysicsGravityFactor>(true);
                 BodyForcesType = systemState.GetComponentTypeHandle<BodyForces>(false);
+                BodyPhysicsControlType = systemState.GetComponentTypeHandle<BodyPhysicsControl>(true);
                 PhysicsCustomTagsType = systemState.GetComponentTypeHandle<PhysicsCustomTags>(true);
                 PhysicsSolverTypeType = systemState.GetComponentTypeHandle<PhysicsSolverType>(true);
                 PhysicsConstrainedBodyPairType = systemState.GetComponentTypeHandle<PhysicsConstrainedBodyPair>(true);
                 PhysicsJointType = systemState.GetComponentTypeHandle<PhysicsJoint>(true);
+                BodyJointBreakLimitsType = systemState.GetComponentTypeHandle<BodyJointBreakLimits>(true);
                 SimulateType = systemState.GetComponentTypeHandle<Simulate>(true);
 
                 PhysicsTemporalCoherenceInfoTypeRW = systemState.GetComponentTypeHandle<PhysicsTemporalCoherenceInfo>(false);
@@ -92,10 +94,12 @@ namespace Unity.Physics.Systems
                 PhysicsDampingType.Update(ref systemState);
                 PhysicsGravityFactorType.Update(ref systemState);
                 BodyForcesType.Update(ref systemState);
+                BodyPhysicsControlType.Update(ref systemState);
                 PhysicsCustomTagsType.Update(ref systemState);
                 PhysicsSolverTypeType.Update(ref systemState);
                 PhysicsConstrainedBodyPairType.Update(ref systemState);
                 PhysicsJointType.Update(ref systemState);
+                BodyJointBreakLimitsType.Update(ref systemState);
                 SimulateType.Update(ref systemState);
 
                 PhysicsTemporalCoherenceInfoTypeRW.Update(ref systemState);
@@ -119,10 +123,12 @@ namespace Unity.Physics.Systems
             internal ComponentTypeHandle<PhysicsDamping> PhysicsDampingType;
             internal ComponentTypeHandle<PhysicsGravityFactor> PhysicsGravityFactorType;
             internal ComponentTypeHandle<BodyForces> BodyForcesType;
+            internal ComponentTypeHandle<BodyPhysicsControl> BodyPhysicsControlType;
             internal ComponentTypeHandle<PhysicsCustomTags> PhysicsCustomTagsType;
             internal ComponentTypeHandle<PhysicsSolverType> PhysicsSolverTypeType;
             internal ComponentTypeHandle<PhysicsConstrainedBodyPair> PhysicsConstrainedBodyPairType;
             internal ComponentTypeHandle<PhysicsJoint> PhysicsJointType;
+            internal ComponentTypeHandle<BodyJointBreakLimits> BodyJointBreakLimitsType;
             internal ComponentTypeHandle<Simulate> SimulateType;
 
             internal ComponentTypeHandle<PhysicsTemporalCoherenceInfo> PhysicsTemporalCoherenceInfoTypeRW;

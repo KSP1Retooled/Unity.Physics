@@ -173,6 +173,7 @@ namespace Unity.Physics.Systems
                         LocalTransformType = componentHandles.LocalTransformType,
                         PhysicsColliderType = componentHandles.PhysicsColliderType,
                         PhysicsCustomTagsType = componentHandles.PhysicsCustomTagsType,
+                        ControlType = componentHandles.BodyPhysicsControlType,
                         PhysicsSolverTypeType = componentHandles.PhysicsSolverTypeType,
 
                         FirstBodyIndex = 0,
@@ -192,6 +193,7 @@ namespace Unity.Physics.Systems
                         PhysicsDampingType = componentHandles.PhysicsDampingType,
                         PhysicsGravityFactorType = componentHandles.PhysicsGravityFactorType,
                         ForcesType = componentHandles.BodyForcesType,
+                        ControlType = componentHandles.BodyPhysicsControlType,
                         SimulateType = componentHandles.SimulateType,
 
                         MotionDatas = world.MotionDatas,
@@ -217,6 +219,7 @@ namespace Unity.Physics.Systems
                         LocalTransformType = componentHandles.LocalTransformType,
                         PhysicsColliderType = componentHandles.PhysicsColliderType,
                         PhysicsCustomTagsType = componentHandles.PhysicsCustomTagsType,
+                        ControlType = componentHandles.BodyPhysicsControlType,
                         PhysicsSolverTypeType = componentHandles.PhysicsSolverTypeType,
 
                         FirstBodyIndex = numDynamicBodies,
@@ -242,6 +245,7 @@ namespace Unity.Physics.Systems
                         ConstrainedBodyPairComponentType = componentHandles.PhysicsConstrainedBodyPairType,
                         JointComponentType = componentHandles.PhysicsJointType,
                         SolverTypeComponentType = componentHandles.PhysicsSolverTypeType,
+                        BreakLimitsType = componentHandles.BodyJointBreakLimitsType,
                         EntityType = componentHandles.EntityType,
                         Joints = world.DynamicsWorld.InternalJointsList,
                         NumDynamicBodies = numDynamicBodies,
@@ -348,6 +352,7 @@ namespace Unity.Physics.Systems
                 PhysicsDampingType = physicsData.ComponentHandles.PhysicsDampingType,
                 PhysicsGravityFactorType = physicsData.ComponentHandles.PhysicsGravityFactorType,
                 ForcesType = physicsData.ComponentHandles.BodyForcesType,
+                ControlType = physicsData.ComponentHandles.BodyPhysicsControlType,
                 SimulateType = physicsData.ComponentHandles.SimulateType,
 
                 MotionDatas = physicsData.PhysicsWorld.MotionDatas,
@@ -383,6 +388,7 @@ namespace Unity.Physics.Systems
                 PhysicsDampingType = physicsData.ComponentHandles.PhysicsDampingType,
                 PhysicsGravityFactorType = physicsData.ComponentHandles.PhysicsGravityFactorType,
                 ForcesType = physicsData.ComponentHandles.BodyForcesType,
+                ControlType = physicsData.ComponentHandles.BodyPhysicsControlType,
                 SimulateType = physicsData.ComponentHandles.SimulateType,
 
                 MotionDatas = physicsData.PhysicsWorld.MotionDatas,
@@ -494,6 +500,7 @@ namespace Unity.Physics.Systems
                     LocalTransformType = componentHandles.LocalTransformType,
                     PhysicsColliderType = componentHandles.PhysicsColliderType,
                     PhysicsCustomTagsType = componentHandles.PhysicsCustomTagsType,
+                    ControlType = componentHandles.BodyPhysicsControlType,
                     PhysicsSolverTypeType = componentHandles.PhysicsSolverTypeType,
 
                     FirstBodyIndex = 0,
@@ -512,6 +519,7 @@ namespace Unity.Physics.Systems
                     PhysicsDampingType = componentHandles.PhysicsDampingType,
                     PhysicsGravityFactorType = componentHandles.PhysicsGravityFactorType,
                     ForcesType = componentHandles.BodyForcesType,
+                    ControlType = componentHandles.BodyPhysicsControlType,
                     SimulateType = componentHandles.SimulateType,
 
                     MotionDatas = world.MotionDatas,
@@ -533,6 +541,7 @@ namespace Unity.Physics.Systems
                     LocalTransformType = componentHandles.LocalTransformType,
                     PhysicsColliderType = componentHandles.PhysicsColliderType,
                     PhysicsCustomTagsType = componentHandles.PhysicsCustomTagsType,
+                    ControlType = componentHandles.BodyPhysicsControlType,
                     PhysicsSolverTypeType = componentHandles.PhysicsSolverTypeType,
 
                     FirstBodyIndex = numDynamicBodies,
@@ -552,6 +561,7 @@ namespace Unity.Physics.Systems
                     ConstrainedBodyPairComponentType = componentHandles.PhysicsConstrainedBodyPairType,
                     JointComponentType = componentHandles.PhysicsJointType,
                     SolverTypeComponentType = componentHandles.PhysicsSolverTypeType,
+                    BreakLimitsType = componentHandles.BodyJointBreakLimitsType,
                     EntityType = componentHandles.EntityType,
                     Joints = world.DynamicsWorld.InternalJointsList,
                     NumDynamicBodies = numDynamicBodies,
@@ -676,6 +686,7 @@ namespace Unity.Physics.Systems
                 [ReadOnly] public ComponentTypeHandle<LocalTransform> LocalTransformType;
                 [ReadOnly] public ComponentTypeHandle<PhysicsCollider> PhysicsColliderType;
                 [ReadOnly] public ComponentTypeHandle<PhysicsCustomTags> PhysicsCustomTagsType;
+                [ReadOnly] public ComponentTypeHandle<BodyPhysicsControl> ControlType;
                 [ReadOnly] public ComponentTypeHandle<PhysicsSolverType> PhysicsSolverTypeType;
                 [ReadOnly] public int FirstBodyIndex;
 
@@ -688,6 +699,7 @@ namespace Unity.Physics.Systems
                 {
                     int firstEntityIndexInQuery = ChunkBaseEntityIndices[unfilteredChunkIndex];
                     NativeArray<PhysicsCollider> chunkColliders = chunk.GetNativeArray(ref PhysicsColliderType);
+                    NativeArray<BodyPhysicsControl> controls = chunk.GetNativeArray(ref ControlType);
                     NativeArray<LocalToWorld> chunkLocalToWorlds = chunk.GetNativeArray(ref LocalToWorldType);
                     NativeArray<LocalTransform> chunkLocalTransforms = chunk.GetNativeArray(ref LocalTransformType);
                     NativeArray<Entity> chunkEntities = chunk.GetNativeArray(EntityType);
@@ -743,11 +755,15 @@ namespace Unity.Physics.Systems
                             solverType = chunkSolverTypes[i].Value;
                         }
 
+                        BlobAssetReference<Collider> collider = default;
+                        if (hasChunkPhysicsColliderType && (!controls.IsCreated || !controls[i].DisableCollisions))
+                            collider = chunkColliders[i].Value;
+
                         RigidBodies[rbIndex] = new RigidBody
                         {
                             WorldFromBody = new RigidTransform(worldFromBody.rot, worldFromBody.pos),
                             Scale = scale,
-                            Collider = hasChunkPhysicsColliderType ? chunkColliders[i].Value : default,
+                            Collider = collider,
                             Entity = chunkEntities[i],
                             EntityOwned = true,
                             CustomTags = hasChunkPhysicsCustomTagsType ? chunkCustomTags[i].Value : (byte)0,
@@ -775,6 +791,7 @@ namespace Unity.Physics.Systems
                 public float3 StepGravity;
                 public float StepTime;
                 public ComponentTypeHandle<BodyForces> ForcesType;
+                [ReadOnly] public ComponentTypeHandle<BodyPhysicsControl> ControlType;
 
                 [NativeDisableParallelForRestriction] public NativeArray<MotionData> MotionDatas;
                 [NativeDisableParallelForRestriction] public NativeArray<MotionVelocity> MotionVelocities;
@@ -785,6 +802,7 @@ namespace Unity.Physics.Systems
                     int firstEntityIndexInQuery = ChunkBaseEntityIndices[unfilteredChunkIndex];
                     NativeArray<LocalTransform> chunkLocalTransforms = chunk.GetNativeArray(ref LocalTransformType);
                     NativeArray<PhysicsVelocity> chunkVelocities = chunk.GetNativeArray(ref PhysicsVelocityType);
+                    NativeArray<BodyPhysicsControl> controls = chunk.GetNativeArray(ref ControlType);
                     NativeArray<PhysicsMass> chunkMasses = chunk.GetNativeArray(ref PhysicsMassType);
                     NativeArray<PhysicsMassOverride> chunkMassOverrides = chunk.GetNativeArray(ref PhysicsMassOverrideType);
                     NativeArray<PhysicsDamping> chunkDampings = chunk.GetNativeArray(ref PhysicsDampingType);
@@ -859,6 +877,14 @@ namespace Unity.Physics.Systems
                             gravityFactor = 0.0f;
                         }
 
+                        if (controls.IsCreated)
+                        {
+                            float limit = controls[i].MaxAngularVelocity;
+                            float speedSquared = math.lengthsq(velocity.Angular);
+                            if (speedSquared > limit * limit)
+                                velocity.Angular *= limit * math.rsqrt(speedSquared);
+                        }
+
                         MotionVelocities[motionIndex] = new MotionVelocity
                         {
                             LinearVelocity = velocity.Linear,
@@ -921,6 +947,7 @@ namespace Unity.Physics.Systems
                 [ReadOnly] public ComponentTypeHandle<PhysicsConstrainedBodyPair> ConstrainedBodyPairComponentType;
                 [ReadOnly] public ComponentTypeHandle<PhysicsJoint> JointComponentType;
                 [ReadOnly] public ComponentTypeHandle<PhysicsSolverType> SolverTypeComponentType;
+                [ReadOnly] public ComponentTypeHandle<BodyJointBreakLimits> BreakLimitsType;
                 [ReadOnly] public EntityTypeHandle EntityType;
                 [ReadOnly] public int NumDynamicBodies;
                 [ReadOnly] public NativeParallelHashMap<Entity, int> EntityBodyIndexMap;
@@ -936,6 +963,7 @@ namespace Unity.Physics.Systems
                     NativeArray<PhysicsConstrainedBodyPair> chunkBodyPair = chunk.GetNativeArray(ref ConstrainedBodyPairComponentType);
                     NativeArray<PhysicsJoint> chunkJoint = chunk.GetNativeArray(ref JointComponentType);
                     NativeArray<PhysicsSolverType> chunkSolverType = chunk.GetNativeArray(ref SolverTypeComponentType);
+                    NativeArray<BodyJointBreakLimits> breakLimits = chunk.GetNativeArray(ref BreakLimitsType);
                     NativeArray<Entity> chunkEntities = chunk.GetNativeArray(EntityType);
 
                     var hasChunkSolverType = chunk.Has(ref SolverTypeComponentType);
@@ -948,6 +976,19 @@ namespace Unity.Physics.Systems
                         var entityA = bodyPair.EntityA;
                         var entityB = bodyPair.EntityB;
                         PhysicsJoint joint = chunkJoint[i];
+                        if (breakLimits.IsCreated)
+                        {
+                            BodyJointBreakLimits limits = breakLimits[i];
+                            var linear = new float3(float.PositiveInfinity);
+                            var angular = new float3(float.PositiveInfinity);
+                            if (math.isfinite(limits.Force))
+                                linear = float3.zero;
+
+                            if (math.isfinite(limits.Torque))
+                                angular = float3.zero;
+
+                            joint.SetImpulseEventThresholdAllConstraints(linear, angular);
+                        }
 
                         // The builder maps Entity.Null to the world anchor.
                         BodyIndexPair pair = BodyIndexPair.Invalid;
@@ -965,7 +1006,7 @@ namespace Unity.Physics.Systems
                             solverType = chunkSolverType[i].Value;
                         }
 
-                        Joints.GetUnsafeList()->Ptr[firstEntityIndex + i] = new Joint
+                        Joints.GetUnsafeList()->Ptr[firstEntityIndex] = new Joint
                         {
                             BodyPair = pair,
                             Entity = chunkEntities[i],
@@ -977,7 +1018,7 @@ namespace Unity.Physics.Systems
                             Constraints = joint.m_Constraints,
                             EntityOwned = true,
                         };
-                        EntityJointIndexMap.TryAdd(chunkEntities[i], firstEntityIndex + i);
+                        EntityJointIndexMap.TryAdd(chunkEntities[i], firstEntityIndex++);
                     }
                 }
             }

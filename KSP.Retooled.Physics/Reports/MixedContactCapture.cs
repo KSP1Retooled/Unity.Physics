@@ -1,0 +1,273 @@
+using System;
+using System.Threading;
+using Unity.Burst;
+using Unity.Burst.Intrinsics;
+using Unity.Collections;
+using Unity.Collections.LowLevel.Unsafe;
+using Unity.Entities;
+using Unity.Jobs;
+using Unity.Mathematics;
+using Unity.Physics;
+using Unity.Physics.Collision.Colliders.Building;
+using Unity.Physics.Store.Bodies;
+
+namespace KSP.Retooled.Physics.Reports
+{
+    internal struct ContactInbox : IComponentData
+    {
+        internal int Gate;
+    }
+
+    [InternalBufferCapacity(2)]
+    internal struct PendingBodyContact : IBufferElementData, IComparable<PendingBodyContact>
+    {
+        internal BodyContactEvent Contact;
+
+        public readonly int CompareTo(PendingBodyContact other)
+        {
+            int result = Contact.ComparePair(in other.Contact);
+            if (result != 0)
+                return result;
+
+            result = other.Contact.Impulse.CompareTo(Contact.Impulse);
+            if (result != 0)
+                return result;
+
+            result = Contact.Position.x.CompareTo(other.Contact.Position.x);
+            if (result != 0)
+                return result;
+
+            result = Contact.Position.y.CompareTo(other.Contact.Position.y);
+            if (result != 0)
+                return result;
+
+            return Contact.Position.z.CompareTo(other.Contact.Position.z);
+        }
+    }
+
+    internal unsafe struct MixedContactCapture
+    {
+        internal EntityQuery Receivers;
+        internal bool Enabled;
+        internal ComponentLookup<ContactInbox> Inboxes;
+        internal BufferLookup<PendingBodyContact> Pending;
+        internal BufferTypeHandle<BodyContactEvent> EventType;
+        internal BufferTypeHandle<PendingBodyContact> PendingType;
+        internal EntityTypeHandle Entities;
+        internal NativeStream Notifications;
+
+        internal void Schedule(ref Simulation simulation, NativeArray<RigidBody> bodies, BodyData* store,
+            uint idOffset, bool mixed, JobHandle dependency, ref JobHandle pending)
+        {
+            JobHandle collected = dependency;
+            if (mixed)
+            {
+                var singleton = new SimulationSingleton();
+                singleton.InitializeFromSimulation(ref simulation);
+                var capture = new Capture
+                {
+                    Bodies = bodies,
+                    Store = store,
+                    IdOffset = idOffset,
+                    Inboxes = Inboxes,
+                    Pending = Pending,
+                };
+                JobHandle collisions = ICollisionEventJobExtensions.ScheduleParallel(capture, 1, singleton, dependency);
+                pending = JobHandle.CombineDependencies(pending, collisions);
+                collected = ITriggerEventJobExtensions.ScheduleParallel(capture, 1, singleton, collisions);
+                pending = JobHandle.CombineDependencies(pending, collected);
+            }
+
+            JobHandle published = new Publish
+            {
+                EventType = EventType,
+                PendingType = PendingType,
+                Entities = Entities,
+                Notifications = Notifications.AsWriter(),
+            }.ScheduleParallel(Receivers, collected);
+            pending = JobHandle.CombineDependencies(pending, published);
+        }
+
+        [BurstCompile]
+        private struct Capture : ICollisionEventsJob, ITriggerEventsJob
+        {
+            [ReadOnly] internal NativeArray<RigidBody> Bodies;
+            [NativeDisableUnsafePtrRestriction] internal BodyData* Store;
+            internal uint IdOffset;
+            [NativeDisableParallelForRestriction] internal ComponentLookup<ContactInbox> Inboxes;
+            [NativeDisableParallelForRestriction] internal BufferLookup<PendingBodyContact> Pending;
+
+            public void Execute(CollisionEvent collision)
+            {
+                RigidBody a = Bodies[collision.BodyIndexA];
+                RigidBody b = Bodies[collision.BodyIndexB];
+                if (!a.EntityOwned && !b.EntityOwned)
+                    return;
+
+                ref CollisionEventData data = ref collision.EventData.Value;
+                float3 point = float3.zero;
+                for (int i = 0; i < data.NumNarrowPhaseContactPoints; i++)
+                {
+                    point += data.AccessContactPoint(i).Position;
+                }
+
+                if (data.NumNarrowPhaseContactPoints != 0)
+                    point /= data.NumNarrowPhaseContactPoints;
+
+                var contact = new BodyContactEvent
+                {
+                    Position = point,
+                    Normal = collision.Normal,
+                    Impulse = data.SolverImpulse,
+                    RelativeVelocity = collision.InputVelocityA.Linear - collision.InputVelocityB.Linear,
+                };
+                SendBoth(a, b, collision.ColliderKeyA, collision.ColliderKeyB, contact);
+            }
+
+            public void Execute(TriggerEvent trigger)
+            {
+                RigidBody a = Bodies[trigger.BodyIndexA];
+                RigidBody b = Bodies[trigger.BodyIndexB];
+                if (!a.EntityOwned && !b.EntityOwned)
+                    return;
+
+                SendBoth(a, b, trigger.ColliderKeyA, trigger.ColliderKeyB, new BodyContactEvent { IsTrigger = true });
+            }
+
+            private void SendBoth(in RigidBody a, in RigidBody b, ColliderKey keyA, ColliderKey keyB,
+                BodyContactEvent contact)
+            {
+                Entity entityA = Owner(in a);
+                Entity entityB = Owner(in b);
+                Send(entityA, entityB, in b, keyA, keyB, contact);
+                contact.Normal = -contact.Normal;
+                contact.RelativeVelocity = -contact.RelativeVelocity;
+                Send(entityB, entityA, in a, keyB, keyA, contact);
+            }
+
+            private Entity Owner(in RigidBody body)
+            {
+                if (body.EntityOwned)
+                    return body.Entity;
+
+                return Store[body.Entity.Index].entity;
+            }
+
+            private void Send(Entity owner, Entity other, in RigidBody otherBody, ColliderKey key,
+                ColliderKey otherKey, BodyContactEvent contact)
+            {
+                if (!Inboxes.HasComponent(owner))
+                    return;
+
+                contact.OtherBody = other;
+                contact.OtherNativeCollider = NativeCollider(in otherBody, otherKey);
+                contact.Collider = key;
+                contact.OtherCollider = otherKey;
+                ref int gate = ref Inboxes.GetRefRW(owner).ValueRW.Gate;
+                while (Interlocked.CompareExchange(ref gate, 1, 0) != 0)
+                {
+                    Unity.Burst.Intrinsics.Common.Pause();
+                }
+
+                try
+                {
+                    Pending[owner].Add(new PendingBodyContact { Contact = contact });
+                }
+                finally
+                {
+                    Volatile.Write(ref gate, 0);
+                }
+            }
+
+            private ulong NativeCollider(in RigidBody body, ColliderKey key)
+            {
+                if (body.EntityOwned)
+                    return 0;
+
+                BodyData* row = Store + body.Entity.Index;
+                int shape = ColliderBuilder.ShapeIndexOf(body.Collider, key, ColliderBuilder.FirstSupported(row));
+                if ((uint)shape >= row->shapeCount || row->shapes[shape]->userData == null)
+                    return 0;
+
+                return *(ulong*)((byte*)row->shapes[shape]->userData + IdOffset);
+            }
+        }
+
+        [BurstCompile]
+        private struct Publish : IJobChunk
+        {
+            internal BufferTypeHandle<BodyContactEvent> EventType;
+            internal BufferTypeHandle<PendingBodyContact> PendingType;
+            [ReadOnly] internal EntityTypeHandle Entities;
+            internal NativeStream.Writer Notifications;
+
+            public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask)
+            {
+                var events = chunk.GetBufferAccessor(ref EventType);
+                var incoming = chunk.GetBufferAccessor(ref PendingType);
+                NativeArray<Entity> bodies = chunk.GetNativeArray(Entities);
+                Notifications.BeginForEachIndex(unfilteredChunkIndex);
+                for (int i = 0; i < chunk.Count; i++)
+                {
+                    DynamicBuffer<BodyContactEvent> output = events[i];
+                    Merge(output, incoming[i]);
+                    for (int index = 0; index < output.Length; index++)
+                    {
+                        Notifications.Write(new BodyContactNotification { Body = bodies[i], Contact = output[index] });
+                    }
+                }
+
+                Notifications.EndForEachIndex();
+            }
+
+            private static void Merge(DynamicBuffer<BodyContactEvent> events, DynamicBuffer<PendingBodyContact> incoming)
+            {
+                if (incoming.IsEmpty && events.IsEmpty)
+                    return;
+
+                incoming.AsNativeArray().Sort();
+                using var next = new NativeList<BodyContactEvent>(incoming.Length + events.Length, Allocator.Temp);
+                int previous = 0;
+                for (int i = 0; i < incoming.Length; i++)
+                {
+                    BodyContactEvent current = incoming[i].Contact;
+                    if (i != 0 && current.ComparePair(in incoming.ElementAt(i - 1).Contact) == 0)
+                        continue;
+
+                    while (previous < events.Length && events[previous].ComparePair(in current) < 0)
+                    {
+                        AppendExit(next, events[previous++]);
+                    }
+
+                    if (previous < events.Length && events[previous].ComparePair(in current) == 0)
+                    {
+                        if (events[previous].Phase != BodyContactPhase.Exit)
+                            current.Phase = BodyContactPhase.Stay;
+
+                        previous++;
+                    }
+
+                    next.Add(current);
+                }
+
+                for (; previous < events.Length; previous++)
+                {
+                    AppendExit(next, events[previous]);
+                }
+
+                events.CopyFrom(next.AsArray());
+                incoming.Clear();
+            }
+
+            private static void AppendExit(NativeList<BodyContactEvent> next, BodyContactEvent contact)
+            {
+                if (contact.Phase == BodyContactPhase.Exit)
+                    return;
+
+                contact.Phase = BodyContactPhase.Exit;
+                contact.Impulse = 0.0f;
+                next.Add(contact);
+            }
+        }
+    }
+}

@@ -37,7 +37,8 @@ namespace KSP.Retooled.Physics.Stepping
             entities.Statics.SetSharedComponentFilter(PhysicsWorldIndex.Default);
 
             using var jointBuilder = new EntityQueryBuilder(Allocator.Temp)
-                .WithAll<PhysicsWorldIndex, PhysicsConstrainedBodyPair, PhysicsJoint>();
+                .WithAll<PhysicsWorldIndex, PhysicsConstrainedBodyPair, PhysicsJoint>()
+                .WithNone<BodyJointBreak>();
             entities.Joints = state.GetEntityQuery(jointBuilder);
             entities.Joints.SetSharedComponentFilter(PhysicsWorldIndex.Default);
             entities.Handles = new PhysicsWorldData.PhysicsWorldComponentHandles(ref state);

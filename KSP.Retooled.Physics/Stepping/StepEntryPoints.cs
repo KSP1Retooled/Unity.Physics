@@ -29,6 +29,8 @@ namespace KSP.Retooled.Physics.Stepping
             internal bool Enabled;
             internal EntityQuery Bodies;
             internal PhysicsWorldExporter.ExportDynamicBodiesJob Job;
+            internal MixedContactCapture Contacts;
+            internal EntityJointBreaks JointBreaks;
         }
 
         private static readonly SharedStatic<nint> CurrentState = SharedStatic<nint>.GetOrCreate<CurrentKey>();
@@ -132,6 +134,12 @@ namespace KSP.Retooled.Physics.Stepping
             {
                 JobHandle contactsReady = state->ScheduleBeforeContacts(ref simulation, deltaTime, ref pending,
                     out JobHandle snapshot, out JobHandle sleep, out JobHandle writtenBack);
+                if (export.JointBreaks.Enabled)
+                {
+                    JobHandle inputs = JobHandle.CombineDependencies(pending, contactsReady);
+                    export.JointBreaks.Schedule(simulation.ImpulseEvents.EventDataStream, deltaTime, inputs, ref pending);
+                }
+
                 if (export.Enabled)
                 {
                     var job = export.Job;
@@ -151,6 +159,20 @@ namespace KSP.Retooled.Physics.Stepping
                 {
                     // An entity owner can release its collider as soon as the step returns.
                     pending = JobHandle.CombineDependencies(pending, state->PendingRefit);
+                }
+
+                if (export.Contacts.Enabled)
+                {
+                    JobHandle captureInputs = systems;
+                    if (state->HasEntityBodies)
+                    {
+                        captureInputs = JobHandle.CombineDependencies(systems, simulation.FinalSimulationJobHandle,
+                            state->PendingRefit);
+                    }
+
+                    export.Contacts.Schedule(ref simulation, state->World.Bodies, state->Store->bodies,
+                        state->Globals->engineObjectIdOffset, state->HasEntityBodies,
+                        captureInputs, ref pending);
                 }
 
                 {
