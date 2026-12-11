@@ -21,7 +21,7 @@ namespace Unity.Physics.Stepping.Stages
         /// <summary>Reads the contacts produced by the narrow phase before the Jacobians are built from them.</summary>
         internal static JobHandle ReadContacts(WorldData* store, StoreGlobals* globals, ref PhysicsWorld world,
             ref BodyPartition partition, ref ContactState contactState, ref JobHandle warmStartsIndexed,
-            SimulationSingleton singleton, float deltaTime, JobHandle dependency)
+            SimulationSingleton singleton, float deltaTime, JobHandle dependency, in ModelColliderFilters filters)
         {
             using var span = StepScheduleMarker.Auto();
 
@@ -74,6 +74,7 @@ namespace Unity.Physics.Stepping.Stages
                     Buckets = contactState.contactBuckets,
                     Store = store->bodies,
                     Globals = globals,
+                    ColliderFilters = filters,
                     Bodies = (RigidBody*)NativeArrayUnsafeUtility.GetUnsafeBufferPointerWithoutChecks(world.Bodies),
                     MixedWakes = requests,
                     Motions = motions,

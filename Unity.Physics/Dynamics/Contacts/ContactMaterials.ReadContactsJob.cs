@@ -74,6 +74,8 @@ namespace Unity.Physics.Dynamics.Contacts
             [NativeDisableUnsafePtrRestriction]
             public StoreGlobals* Globals;
 
+            internal ModelColliderFilters ColliderFilters;
+
             [NativeDisableUnsafePtrRestriction]
             public RigidBody* Bodies;
 
@@ -195,6 +197,15 @@ namespace Unity.Physics.Dynamics.Contacts
                 face = default;
                 RigidBody bodyA = Bodies[header.BodyPair.BodyIndexA];
                 RigidBody bodyB = Bodies[header.BodyPair.BodyIndexB];
+                ColliderKey keyA = header.ColliderKeys.ColliderKeyA;
+                ColliderKey keyB = header.ColliderKeys.ColliderKeyB;
+                if (ColliderFilters.Shapes.IsCreated && ColliderFilters.Ignores(Globals, Store, in bodyA, keyA,
+                    in bodyB, keyB))
+                {
+                    header.JacobianFlags |= JacobianFlags.Disabled;
+                    return false;
+                }
+
                 if (bodyA.EntityOwned || bodyB.EntityOwned)
                 {
                     if ((header.JacobianFlags & (JacobianFlags.IsTrigger | JacobianFlags.Disabled)) == 0)
@@ -205,8 +216,6 @@ namespace Unity.Physics.Dynamics.Contacts
                     return false;
                 }
 
-                ColliderKey keyA = header.ColliderKeys.ColliderKeyA;
-                ColliderKey keyB = header.ColliderKeys.ColliderKeyB;
                 ShapeData* shapeA = ShapeOf(bodyA, keyA, out int indexA);
                 ShapeData* shapeB = ShapeOf(bodyB, keyB, out int indexB);
                 if (IgnoreTable.Ignores(Globals, shapeA, shapeB))

@@ -25,6 +25,7 @@ namespace Unity.Physics.Stepping
         private StepSolverCaches SolverCaches;
         private ColliderState Colliders;
         internal QuerySnapshotState Queries;
+        private ModelColliderFilters colliderFilters;
         private SleepState Sleep;
         private ContactState Contacts;
         private VesselState VesselData;
@@ -143,6 +144,7 @@ namespace Unity.Physics.Stepping
         /// <summary>Builds the bodies, joints and broadphase for the simulation systems to advance.</summary>
         internal JobHandle BuildWorld(float deltaTime, JobHandle dependency, in EntityPhysicsInput entities = default)
         {
+            colliderFilters = entities.ColliderFilters;
             return BuildStage.BuildWorld(store, globals, ref world, ref Partition, ref StaticBodies, ref Trees,
                 ref Joints, ref VesselData, ref Colliders, ref forcesApplied, ref Queries.builtWhole,
                 ref Contacts.stepCount, deltaTime, dependency, in entities);
@@ -186,8 +188,10 @@ namespace Unity.Physics.Stepping
         /// <summary>Reads the contacts produced by the narrow phase before the Jacobians are built from them.</summary>
         internal JobHandle ReadContacts(SimulationSingleton singleton, float deltaTime, JobHandle dependency)
         {
+            ModelColliderFilters filters = colliderFilters;
+            colliderFilters = default;
             return ContactStage.ReadContacts(store, globals, ref world, ref Partition, ref Contacts,
-                ref warmStartsIndexed, singleton, deltaTime, dependency);
+                ref warmStartsIndexed, singleton, deltaTime, dependency, in filters);
         }
 
         /// <summary>Warm starts the Jacobians.</summary>

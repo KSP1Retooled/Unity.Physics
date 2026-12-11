@@ -534,6 +534,34 @@ namespace Unity.Physics
 
         internal const int k_PrismaticDistanceOnAxisIndex = 1;
 
+        /// <summary>Limits translation along the joint axis. The other axes are unconstrained.</summary>
+        public static PhysicsJoint CreateLinearTravelLimit(BodyFrame bodyAFromJoint, BodyFrame bodyBFromJoint,
+            FloatRange distanceRange) => new PhysicsJoint
+        {
+            BodyAFromJoint = bodyAFromJoint,
+            BodyBFromJoint = bodyBFromJoint,
+            m_JointType = JointType.Custom,
+            m_Constraints = new ConstraintBlock3
+            {
+                Length = 1,
+                A = Constraint.Planar(0, distanceRange.Sorted())
+            }
+        };
+
+        /// <summary>Limits rotation about the joint axis. The other axes are unconstrained.</summary>
+        public static PhysicsJoint CreateAngularTravelLimit(BodyFrame bodyAFromJoint, BodyFrame bodyBFromJoint,
+            FloatRange angularRange) => new PhysicsJoint
+        {
+            BodyAFromJoint = bodyAFromJoint,
+            BodyBFromJoint = bodyBFromJoint,
+            m_JointType = JointType.Custom,
+            m_Constraints = new ConstraintBlock3
+            {
+                Length = 1,
+                A = Constraint.Twist(0, angularRange.Sorted())
+            }
+        };
+
         /// <summary>
         /// Create a <see cref="JointType.RotationalMotor"/> joint. This is an angular motor that will drive towards
         /// the specified target angle, about an axis.
