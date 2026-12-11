@@ -229,6 +229,13 @@ namespace Unity.Physics.Stepping
             FinishStage.PublishQueries(store, query, ref world, ref Queries, ref Trees, ref Partition);
         }
 
+        internal void ScheduleEntityQueries(ref EntityQueryWorldState entityQueries, JobHandle dependency,
+            ref JobHandle pending)
+        {
+            JobHandle ready = JobHandle.CombineDependencies(dependency, PendingRefit);
+            entityQueries.Schedule(in world, in Partition, ready, ref pending);
+        }
+
         /// <summary>Finish pending refit work and check whether queries need a new build.</summary>
         internal bool BeginQueryBuild()
         {

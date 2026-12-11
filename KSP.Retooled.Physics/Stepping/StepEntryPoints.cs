@@ -8,6 +8,7 @@ using Unity.Jobs;
 using Unity.Physics;
 using Unity.Physics.Collision.World.Trees;
 using Unity.Physics.Stepping;
+using Unity.Physics.Stepping.State;
 using Unity.Physics.Systems;
 using Unity.Profiling;
 
@@ -31,6 +32,7 @@ namespace KSP.Retooled.Physics.Stepping
             internal PhysicsWorldExporter.ExportDynamicBodiesJob Job;
             internal MixedContactCapture Contacts;
             internal EntityJointBreaks JointBreaks;
+            internal EntityQueryWorldState* QueryWorld;
         }
 
         private static readonly SharedStatic<nint> CurrentState = SharedStatic<nint>.GetOrCreate<CurrentKey>();
@@ -134,6 +136,11 @@ namespace KSP.Retooled.Physics.Stepping
             {
                 JobHandle contactsReady = state->ScheduleBeforeContacts(ref simulation, deltaTime, ref pending,
                     out JobHandle snapshot, out JobHandle sleep, out JobHandle writtenBack);
+                if (export.QueryWorld != null)
+                {
+                    state->ScheduleEntityQueries(ref *export.QueryWorld, writtenBack, ref pending);
+                }
+
                 if (export.JointBreaks.Enabled)
                 {
                     JobHandle inputs = JobHandle.CombineDependencies(pending, contactsReady);

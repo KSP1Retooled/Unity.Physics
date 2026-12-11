@@ -139,10 +139,10 @@ namespace KSP.Retooled.Physics.Reports
             {
                 Entity entityA = Owner(in a);
                 Entity entityB = Owner(in b);
-                Send(entityA, entityB, in b, keyA, keyB, contact);
+                Send(entityA, entityB, in a, in b, keyA, keyB, contact);
                 contact.Normal = -contact.Normal;
                 contact.RelativeVelocity = -contact.RelativeVelocity;
-                Send(entityB, entityA, in a, keyB, keyA, contact);
+                Send(entityB, entityA, in b, in a, keyB, keyA, contact);
             }
 
             private Entity Owner(in RigidBody body)
@@ -153,13 +153,15 @@ namespace KSP.Retooled.Physics.Reports
                 return Store[body.Entity.Index].entity;
             }
 
-            private void Send(Entity owner, Entity other, in RigidBody otherBody, ColliderKey key,
+            private void Send(Entity owner, Entity other, in RigidBody body, in RigidBody otherBody, ColliderKey key,
                 ColliderKey otherKey, BodyContactEvent contact)
             {
                 if (!Inboxes.HasComponent(owner))
                     return;
 
                 contact.OtherBody = other;
+                contact.Shape = Shape(in body, key);
+                contact.OtherShape = Shape(in otherBody, otherKey);
                 contact.OtherNativeCollider = NativeCollider(in otherBody, otherKey);
                 contact.Collider = key;
                 contact.OtherCollider = otherKey;
@@ -177,6 +179,14 @@ namespace KSP.Retooled.Physics.Reports
                 {
                     Volatile.Write(ref gate, 0);
                 }
+            }
+
+            private static Entity Shape(in RigidBody body, ColliderKey key)
+            {
+                if (body.EntityOwned)
+                    return EntityColliderQueries.ShapeOf(in body, key);
+
+                return Entity.Null;
             }
 
             private ulong NativeCollider(in RigidBody body, ColliderKey key)

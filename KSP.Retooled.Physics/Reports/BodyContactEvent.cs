@@ -17,6 +17,8 @@ public enum BodyContactPhase : byte
 public struct BodyContactEvent : IBufferElementData
 {
     public Entity OtherBody;
+    public Entity Shape;
+    public Entity OtherShape;
     public ulong OtherNativeCollider;
     public ColliderKey Collider;
     public ColliderKey OtherCollider;
@@ -36,6 +38,17 @@ public struct BodyContactEvent : IBufferElementData
         result = OtherNativeCollider.CompareTo(other.OtherNativeCollider);
         if (result != 0)
             return result;
+
+        result = Shape.CompareTo(other.Shape);
+        if (result != 0)
+            return result;
+
+        result = OtherShape.CompareTo(other.OtherShape);
+        if (result != 0)
+            return result;
+
+        if (Shape != Entity.Null && (OtherShape != Entity.Null || OtherNativeCollider != 0))
+            return IsTrigger.CompareTo(other.IsTrigger);
 
         result = Collider.Value.CompareTo(other.Collider.Value);
         if (result != 0)
