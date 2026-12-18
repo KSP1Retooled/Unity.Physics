@@ -304,6 +304,7 @@ namespace Unity.Physics.Dynamics.Contacts
                 }
 
                 header.MaxNormalImpulse = CrashImpulseLimit(ref record, center);
+                header.FreeTwist = ((Store[record.RowA].flags | Store[record.RowB].flags) & BodyFlags.FreeTwist) != 0;
             }
 
             /// <summary>
