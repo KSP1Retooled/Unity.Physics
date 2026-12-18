@@ -17,6 +17,10 @@ namespace Unity.Physics.Store.Bodies
         // can be reused.
         CollidersMoved = 1 << 12,
         ArticulationLink = 1 << 13,
+
+        // The body's contacts leave its spin about their normals alone. The game sets it through ContactTwist; Unity
+        // and the plugin never do.
+        FreeTwist = 1 << 14,
         PublicMask = Gravity | Kinematic | Simulated,
     }
 }

@@ -4,6 +4,15 @@ uid: changelog
 
 # Changelog
 
+## Unreleased
+### Added
+- `ContactTwist.SetResisted` lets the game stop a body's contacts from resisting its spin about their normals. A contact
+  resists that spin with all of its friction, whatever the size of its patch, which PhysX does not do for a contact at
+  one point. A light body that the game turns by setting its angular velocity on every step, such as a kerbal standing
+  on the ground or on a hull, lost most of its turn to it: a 90 kg capsule lost 1.7 rad/s on every step, and a turn
+  slower than that did not move. A body that turns freely keeps its friction against sliding, and every other body
+  behaves as before.
+
 ## 0.1.8
 ### Fixed
 - Parts of a locked section no longer drift apart from float rounding. Each locked part is put back at its joint's
