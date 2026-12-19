@@ -39,6 +39,10 @@ namespace Unity.Physics.Dynamics.Contacts
             // diagonals are 0.021 m and 0.028 m. Points separated by at most this threshold share an anchor.
             private const float FrictionOffsetThreshold = 0.025f;
 
+            // A manifold can list points that do not touch, such as the far end of a standing capsule. Points at most
+            // this much farther away, in metres, than the closest one count as touching.
+            private const float TouchingRange = 0.02f;
+
             /// <summary>
             /// The share of its own momentum that a crashing part may pass on before the game destroys it. Stock PhysX
             /// passes on more for a part that is heavy next to its vessel; that ratio has not been measured yet.
@@ -304,7 +308,7 @@ namespace Unity.Physics.Dynamics.Contacts
                 }
 
                 header.MaxNormalImpulse = CrashImpulseLimit(ref record, center);
-                header.FreeTwist = ((Store[record.RowA].flags | Store[record.RowB].flags) & BodyFlags.FreeTwist) != 0;
+                header.FreeTwist = TouchesAtOnePoint(ref record, ref points, header.RejectedPoints);
             }
 
             /// <summary>
@@ -370,6 +374,45 @@ namespace Unity.Physics.Dynamics.Contacts
                 }
 
                 return farthest > FrictionOffsetThreshold * FrictionOffsetThreshold ? 2.0f : 1.0f;
+            }
+
+            /// <summary>
+            /// Test whether the points that touch are too close together to resist spin about the normal. PhysX has no
+            /// friction about the normal of a patch with one anchor, so a character that stands on a capsule can turn in
+            /// place.
+            /// </summary>
+            private static bool TouchesAtOnePoint(ref ManifoldRecord record, ref UnsafeList<ManifoldPoint> points, uint rejected)
+            {
+                float closest = float.MaxValue;
+                for (int i = 0; i < record.PointCount; i++)
+                {
+                    if ((rejected & (1u << i)) == 0)
+                    {
+                        closest = math.min(closest, points[record.FirstPoint + i].Distance);
+                    }
+                }
+
+                int first = -1;
+                for (int i = 0; i < record.PointCount; i++)
+                {
+                    ManifoldPoint point = points[record.FirstPoint + i];
+                    if ((rejected & (1u << i)) != 0 || point.Distance > closest + TouchingRange)
+                    {
+                        continue;
+                    }
+
+                    if (first < 0)
+                    {
+                        first = i;
+                    }
+                    else if (math.distancesq(points[record.FirstPoint + first].Position, point.Position)
+                        > FrictionOffsetThreshold * FrictionOffsetThreshold)
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
             }
 
             /// <summary>
