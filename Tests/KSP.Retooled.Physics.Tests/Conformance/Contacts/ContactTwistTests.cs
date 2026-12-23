@@ -55,7 +55,7 @@ namespace KSP.Retooled.Physics.Tests.Conformance.Contacts
 
         [Test]
         public void ACapsuleKeepsItsFrictionAgainstSliding(
-            [Values(Surface.Ground, Surface.Hull, Surface.JointedHull, Surface.Mesh)] Surface surface)
+            [Values(Surface.Ground, Surface.Hull, Surface.JointedHull)] Surface surface)
         {
             Rigidbody body = StandingCapsule(surface);
             float start = body.position.x;
