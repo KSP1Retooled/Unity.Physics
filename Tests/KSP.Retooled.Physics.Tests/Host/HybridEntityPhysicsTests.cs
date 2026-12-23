@@ -738,6 +738,49 @@ public sealed class HybridEntityPhysicsTests : PhysicsScene
         }
     }
 
+    [Test]
+    public void ANativeWheelUsesTheEntityCopyOfAModelCollider()
+    {
+        // The native platform is only a query proxy. Its entity copy stands 0.1 m lower.
+        var source = Box(new UnityEngine.Vector3(0f, -0.5f, 0f), new UnityEngine.Vector3(20f, 1f, 20f)).GetComponent<UnityEngine.BoxCollider>();
+        ulong sourceId = UnityEngine.EntityId.ToULong(source.GetEntityId());
+        Entity leaf = Manager.CreateEntity(typeof(ModelColliderBinding));
+        Manager.SetComponentData(leaf, new ModelColliderBinding { NativeId = sourceId, NativeQueryProxy = true });
+        using var sources = new NativeArray<ModelColliderSource>(new[]
+        {
+            new ModelColliderSource { ColliderId = sourceId, Leaf = leaf },
+        }, Allocator.TempJob);
+        using var ranges = new NativeArray<ModelColliderRange>(new[]
+        {
+            new ModelColliderRange { Count = 1, WorldFromBody = new RigidTransform(quaternion.identity, new float3(0f, -0.5f, 0f)) },
+        }, Allocator.TempJob);
+        using var baked = new NativeArray<ModelColliderBake>(1, Allocator.TempJob);
+        UnityEngine.Physics.SyncTransforms();
+        ModelColliderBaker.Schedule(sources, ranges, baked).Complete();
+        Assert.That(baked[0].Success, Is.True);
+        Entity platform = CreateStatic(new float3(0f, -0.6f, 0f), baked[0].Collider);
+        (UnityEngine.Rigidbody body, UnityEngine.WheelCollider wheel) = Unicycle();
+        try
+        {
+            Simulate(200);
+
+            Assert.That(body.position.y, Is.EqualTo(0.75f).Within(0.02f));
+            Assert.That(wheel.GetGroundHit(out UnityEngine.WheelHit hit), Is.True);
+            Assert.That(hit.collider, Is.EqualTo(source));
+
+            UnityEngine.Physics.IgnoreCollision(wheel, source, true);
+            Simulate();
+            Assert.That(wheel.isGrounded, Is.False);
+        }
+        finally
+        {
+            Manager.DestroyEntity(platform);
+            Manager.DestroyEntity(leaf);
+            Simulate();
+            baked[0].Collider.Dispose();
+        }
+    }
+
     /// <summary>A 100 kg body on one wheel, which rests with its body at 0.85 m.</summary>
     private (UnityEngine.Rigidbody Body, UnityEngine.WheelCollider Wheel) Unicycle()
     {

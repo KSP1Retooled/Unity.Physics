@@ -59,6 +59,17 @@ internal unsafe struct ModelColliderFilters
         return IsInactive(entry.NativeId, &shape->data);
     }
 
+    /// <summary>The native shape that an entity collider was copied from, or null.</summary>
+    internal ShapeData* SourceOf(StoreGlobals* globals, in RigidBody body, ColliderKey key)
+    {
+        Entity leaf = EntityColliderQueries.ShapeOf(in body, key);
+        if (!Shapes.TryGetValue(leaf, out ModelColliderEntry entry))
+            return null;
+
+        Shape* shape = GroupTable.ShapeOfCollider(globals, entry.NativeId);
+        return shape != null ? &shape->data : null;
+    }
+
     private static bool IsInactive(ulong id, ShapeData* shape) =>
         id != 0 && (shape == null || shape->collisionDisabled != 0);
 

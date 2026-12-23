@@ -199,7 +199,8 @@ namespace Unity.Physics.Stepping.Stages
         /// Run only with wheels and a positive timestep.
         /// </summary>
         private static JobHandle ScheduleWheels(WorldData* store, StoreGlobals* globals, ref PhysicsWorld world,
-            ref BodyPartition partition, float deltaTime, JobHandle broadphase, JobHandle joints)
+            ref BodyPartition partition, float deltaTime, JobHandle broadphase, JobHandle joints,
+            in ModelColliderFilters filters)
         {
             if (store->vehicleCount == 0 || deltaTime <= 0.0f)
             {
@@ -217,6 +218,7 @@ namespace Unity.Physics.Stepping.Stages
                 Joints = world.DynamicsWorld.InternalJointsList,
                 AnchorIndex = world.NumBodies - 1,
                 DeltaTime = deltaTime,
+                ColliderFilters = filters,
             }.Schedule(JobHandle.CombineDependencies(broadphase, joints));
             world.DynamicsWorld.JointsBuilt = wheels;
             return wheels;
@@ -246,7 +248,8 @@ namespace Unity.Physics.Stepping.Stages
             {
                 // Build joints alongside the broadphase. Only dispatch pair creation needs to wait for them.
                 world.DynamicsWorld.JointsBuilt = joints;
-                JobHandle ready = ScheduleWheels(store, globals, ref world, ref partition, deltaTime, broadphase, joints);
+                JobHandle ready = ScheduleWheels(store, globals, ref world, ref partition, deltaTime, broadphase, joints,
+                    in entities.ColliderFilters);
                 if (entities.HasWheels)
                 {
                     ready = entities.WheelSolver.Schedule(world, store, globals->engineObjectIdOffset,
