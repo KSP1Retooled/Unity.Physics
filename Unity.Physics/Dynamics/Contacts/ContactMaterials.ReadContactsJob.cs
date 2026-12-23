@@ -159,6 +159,7 @@ namespace Unity.Physics.Dynamics.Contacts
                         var patch = new ManifoldRecord { FirstPoint = firstPoint, PointCount = header->NumContacts };
                         header->FreeTwist = TouchesAtOnePoint(ref patch, ref output.Points, 0);
                         output.Points.Length = firstPoint;
+                        SetMixedCoefficients(ref *header);
                     }
                 }
 
@@ -169,6 +170,46 @@ namespace Unity.Physics.Dynamics.Contacts
             {
                 return (header.JacobianFlags & (JacobianFlags.Disabled | JacobianFlags.IsTrigger)) == 0
                     && (Bodies[header.BodyPair.BodyIndexA].EntityOwned || Bodies[header.BodyPair.BodyIndexB].EntityOwned);
+            }
+
+            /// <summary>
+            /// Combine the friction and bounciness of a native shape and an entity collider. A native collider holds neither,
+            /// so the values that the narrow phase combined ignore the native shape's material.
+            /// </summary>
+            private void SetMixedCoefficients(ref ContactHeader header)
+            {
+                RigidBody native = Bodies[header.BodyPair.BodyIndexA];
+                RigidBody entity = Bodies[header.BodyPair.BodyIndexB];
+                ColliderKey nativeKey = header.ColliderKeys.ColliderKeyA;
+                ColliderKey entityKey = header.ColliderKeys.ColliderKeyB;
+                if (native.EntityOwned)
+                {
+                    (native, entity) = (entity, native);
+                    (nativeKey, entityKey) = (entityKey, nativeKey);
+                }
+
+                if (native.EntityOwned)
+                {
+                    return;
+                }
+
+                MaterialData* a = ShapeOf(native, nativeKey, out _)->material;
+                Material b = entity.Collider.Value.GetMaterial(entityKey);
+                header.CoefficientOfFriction = Combine(a->dynamicFriction, b.Friction, a->frictionCombine, ModeOf(b.FrictionCombinePolicy));
+                header.CoefficientOfRestitution = Combine(a->bounciness, b.Restitution, a->bounceCombine, ModeOf(b.RestitutionCombinePolicy));
+            }
+
+            private static uint ModeOf(Material.CombinePolicy policy)
+            {
+                switch (policy)
+                {
+                    case Material.CombinePolicy.Minimum:
+                        return StoreConstants.CombineMinimum;
+                    case Material.CombinePolicy.Maximum:
+                        return StoreConstants.CombineMaximum;
+                    default:
+                        return StoreConstants.CombineAverage;
+                }
             }
 
             private int MixedWakeTarget(in ContactHeader header)
