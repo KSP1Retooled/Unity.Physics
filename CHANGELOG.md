@@ -4,6 +4,12 @@ uid: changelog
 
 # Changelog
 
+## Unreleased
+### Fixed
+- Kerbals can turn in place on EVA. A contact that touches at one point no longer resists spin about its normal, as in
+  PhysX. Before, it resisted that spin with all of its friction, so a kerbal that stood on the ground or on a hull could
+  not turn. Contacts with a wider patch still resist spin, and friction against sliding is unchanged.
+
 ## 0.1.8
 ### Fixed
 - Parts of a locked section no longer drift apart from float rounding. Each locked part is put back at its joint's
