@@ -327,8 +327,8 @@ public sealed class HybridEntityPhysicsTests : PhysicsScene
             Simulate(200);
 
             Assert.That(body.position.y, Is.EqualTo(0.85f).Within(0.02f));
-            Assert.That(wheel.isGrounded, Is.True);
-            // Unity reports a hit only with its collider, which an entity body doesn't have.
+            // Unity calls a wheel grounded only when it has a collider to report, which an entity body doesn't have.
+            Assert.That(wheel.isGrounded, Is.False);
             Assert.That(wheel.GetGroundHit(out _), Is.False);
             if (movingPlatform)
             {
