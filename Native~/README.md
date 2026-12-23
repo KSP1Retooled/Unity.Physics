@@ -6,9 +6,9 @@ This folder holds the C++ plug-in that Unity loads as its physics backend. Unity
 ## Built binaries
 
 The `Native plug-in` workflow (`.github/workflows/native.yml`) runs whenever a push changes the plug-in's source. It
-builds the plug-in for Windows, Linux and macOS, all for x86_64, and commits the three binaries to `Plugins/x86_64`
-in this folder on the branch that changed. The `.meta` files next to them make Unity preload each binary in the
-player of its own platform, and never in the editor.
+builds the plug-in for Windows and Linux on x86_64, and for macOS as one universal binary for x86_64 and arm64. It
+commits the three binaries to `Plugins/x86_64` in this folder on the branch that changed. The `.meta` files next to
+them make Unity preload each binary in the player of its own platform, and never in the editor.
 
 ## Releases
 

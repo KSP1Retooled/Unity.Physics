@@ -122,28 +122,37 @@ def elf_imports(data):
 # macOS Mach-O
 
 LOAD_COMMANDS = {0xC, 0x80000018, 0x8000001F, 0x20, 0x80000023}
-CPU_X86_64 = 0x01000007
+CPU_NAMES = {0x01000007: "x86_64", 0x0100000C: "arm64"}
 
 
 def macho_imports(data):
     magic = struct.unpack_from(">I", data, 0)[0]
     if magic in (0xCAFEBABE, 0xCAFEBABF):
-        # A universal binary. The game ships x86_64, so the x86_64 slice is the one that has to load.
+        # A universal binary. The game loads whichever slice matches the player's architecture, so every slice has to
+        # pass: the result lists what any slice links to and the newest macOS that any slice needs.
         count = struct.unpack_from(">I", data, 4)[0]
         wide = magic == 0xCAFEBABF
+        slices = []
         for i in range(count):
             if wide:
-                cpu, _, offset, size = struct.unpack_from(">iiQQ", data, 8 + i * 32)
+                _, _, offset, size = struct.unpack_from(">iiQQ", data, 8 + i * 32)
             else:
-                cpu, _, offset, size = struct.unpack_from(">iiII", data, 8 + i * 20)
-            if cpu == CPU_X86_64:
-                return macho_imports(data[offset:offset + size])
-        raise ValueError("the universal binary has no x86_64 slice")
+                _, _, offset, size = struct.unpack_from(">iiII", data, 8 + i * 20)
+            slices.append(macho_imports(data[offset:offset + size]))
+        result = {
+            "format": "macho",
+            "architectures": sorted(arch for found in slices for arch in found["architectures"]),
+            "libraries": sorted({library for found in slices for library in found["libraries"]}),
+        }
+        minimums = [found["minimum_macos"] for found in slices if "minimum_macos" in found]
+        if len(minimums) == len(slices):
+            result["minimum_macos"] = max(minimums, key=lambda version: tuple(map(int, version.split("."))))
+        return result
     if struct.unpack_from("<I", data, 0)[0] != 0xFEEDFACF:
         raise ValueError("only 64-bit Mach-O files are supported")
     cpu, _, _, command_count = struct.unpack_from("<iiII", data, 4)
-    if cpu != CPU_X86_64:
-        raise ValueError("the Mach-O file is not x86_64")
+    if cpu not in CPU_NAMES:
+        raise ValueError(f"the Mach-O file is for CPU type {cpu:#x}, neither x86_64 nor arm64")
     libraries = []
     minimum = None
     command = 32
@@ -157,7 +166,7 @@ def macho_imports(data):
         elif kind == 0x24:  # LC_VERSION_MIN_MACOSX
             minimum = struct.unpack_from("<I", data, command + 8)[0]
         command += size
-    result = {"format": "macho", "libraries": sorted(set(libraries))}
+    result = {"format": "macho", "architectures": [CPU_NAMES[cpu]], "libraries": sorted(set(libraries))}
     if minimum is not None:
         result["minimum_macos"] = f"{minimum >> 16}.{(minimum >> 8) & 0xFF}.{minimum & 0xFF}"
     return result
@@ -221,6 +230,10 @@ def check(path, baseline):
                                 f"{dotted(unity_newest[family])} that Unity's player needs")
 
     if expected == "macos":
+        # The game has x86_64 and arm64 macOS players, and both load this one file.
+        for architecture in ("x86_64", "arm64"):
+            if architecture not in found["architectures"]:
+                problems.append(f"has no {architecture} code, which the game's {architecture} player needs")
         ours = found.get("minimum_macos")
         unity = allowed.get("minimum_macos")
         if ours is None:
