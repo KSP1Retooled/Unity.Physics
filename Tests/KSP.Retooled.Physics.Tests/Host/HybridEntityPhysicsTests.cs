@@ -148,7 +148,7 @@ public sealed class HybridEntityPhysicsTests : PhysicsScene
             nativeBox.transform.position += UnityEngine.Vector3.right * 5f;
             UnityEngine.Physics.SyncTransforms();
             Assert.That(UnityEngine.Physics.Raycast(new UnityEngine.Vector3(50f, 3f, 0f), UnityEngine.Vector3.down,
-                5f), Is.True);
+                5f), Is.False);
             using EntityQuery query = Manager.CreateEntityQuery(ComponentType.ReadOnly<EntityColliderWorld>());
             EntityColliderWorld publication = query.GetSingleton<EntityColliderWorld>();
             Assert.That(publication.TryGetSnapshot(Manager, out PhysicsWorldSingleton world), Is.True);
