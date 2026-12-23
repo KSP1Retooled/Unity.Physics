@@ -86,8 +86,9 @@ jobs:
             file: RetooledPhysics.so
             python: python3
           # The runner builds one universal binary, x86_64 and arm64, for macOS 12, as CMakeLists.txt sets. The plug-in
-          # uses std::atomic_ref, which needs the libc++ of a recent Xcode.
-          - os: macos-15
+          # uses std::atomic_ref, which needs the libc++ of a recent Xcode. An Intel runner builds both architectures
+          # as well as an arm64 one does, and GitHub often has no arm64 runner free.
+          - os: macos-15-intel
             file: RetooledPhysics.dylib
             python: python3
     runs-on: ${{ matrix.os }}
