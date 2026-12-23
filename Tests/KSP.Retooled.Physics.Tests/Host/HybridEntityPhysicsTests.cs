@@ -454,6 +454,29 @@ public sealed class HybridEntityPhysicsTests : PhysicsScene
         return body;
     }
 
+    [TestCase(0f, 6f)]
+    [TestCase(2f, 2f)]
+    [TestCase(8f, 6f)]
+    public void ASpinLimitOfZeroMeansNoLimit(float limit, float expected)
+    {
+        Ground();
+        Entity body = CreateBody(new float3(30f, 5f, 0f));
+        try
+        {
+            Manager.AddComponentData(body, new BodyPhysicsControl { MaxAngularVelocity = limit, DisableCollisions = true });
+            Manager.SetComponentData(body, new PhysicsVelocity { Angular = new float3(0f, 6f, 0f) });
+
+            Simulate(5);
+
+            Assert.That(Manager.GetComponentData<PhysicsVelocity>(body).Angular.y, Is.EqualTo(expected).Within(0.01f));
+        }
+        finally
+        {
+            Manager.DestroyEntity(body);
+            Simulate();
+        }
+    }
+
     private static Entity NativeBodyAt(float3 position)
     {
         using EntityQuery query = Manager.CreateEntityQuery(ComponentType.ReadOnly<BodyOwner>(),
