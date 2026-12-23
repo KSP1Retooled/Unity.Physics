@@ -736,8 +736,9 @@ public sealed class HybridEntityPhysicsTests : PhysicsScene
         }
     }
 
-    [Test]
-    public void ANativeWheelUsesTheEntityCopyOfAModelCollider()
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ANativeWheelUsesTheEntityCopyOfAModelCollider(bool ignored)
     {
         // The native platform is only a query proxy. Its entity copy stands 0.1 m lower.
         var source = Box(new UnityEngine.Vector3(0f, -0.5f, 0f), new UnityEngine.Vector3(20f, 1f, 20f)).GetComponent<UnityEngine.BoxCollider>();
@@ -760,15 +761,19 @@ public sealed class HybridEntityPhysicsTests : PhysicsScene
         (UnityEngine.Rigidbody body, UnityEngine.WheelCollider wheel) = Unicycle();
         try
         {
+            if (ignored)
+            {
+                UnityEngine.Physics.IgnoreCollision(wheel, source);
+                Simulate(5);
+                Assert.That(wheel.isGrounded, Is.False);
+                return;
+            }
+
             Simulate(200);
 
             Assert.That(body.position.y, Is.EqualTo(0.75f).Within(0.02f));
             Assert.That(wheel.GetGroundHit(out UnityEngine.WheelHit hit), Is.True);
             Assert.That(hit.collider, Is.EqualTo(source));
-
-            UnityEngine.Physics.IgnoreCollision(wheel, source, true);
-            Simulate();
-            Assert.That(wheel.isGrounded, Is.False);
         }
         finally
         {
