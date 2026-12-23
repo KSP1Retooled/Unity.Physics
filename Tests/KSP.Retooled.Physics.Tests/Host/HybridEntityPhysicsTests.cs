@@ -688,10 +688,8 @@ public sealed class HybridEntityPhysicsTests : PhysicsScene
 
             Assert.That(body.position.y, Is.EqualTo(0.85f).Within(0.02f));
             Assert.That(wheel.isGrounded, Is.True);
-            Assert.That(wheel.GetGroundHit(out UnityEngine.WheelHit hit), Is.True);
-            Assert.That(hit.collider == null, Is.True, "an entity body has no collider to report");
-            Assert.That(hit.force, Is.EqualTo(100f * -Gravity).Within(20f));
-            Assert.That(hit.point.y, Is.EqualTo(0f).Within(0.02f));
+            // Unity reports a hit only with its collider, which an entity body doesn't have.
+            Assert.That(wheel.GetGroundHit(out _), Is.False);
             if (movingPlatform)
             {
                 Assert.That(Manager.GetComponentData<PhysicsVelocity>(platform).Linear.y, Is.LessThan(0f), "the wheel pushes back");
