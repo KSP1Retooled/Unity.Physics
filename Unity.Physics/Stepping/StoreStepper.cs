@@ -25,6 +25,7 @@ namespace Unity.Physics.Stepping
         private StepSolverCaches SolverCaches;
         private ColliderState Colliders;
         internal QuerySnapshotState Queries;
+        private NativeQueryWorldState NativeQueries;
         private SleepState Sleep;
         private ContactState Contacts;
         private VesselState VesselData;
@@ -86,6 +87,7 @@ namespace Unity.Physics.Stepping
 
             store->queryDirty = 1;
             world.Dispose();
+            NativeQueries.Dispose();
             Trees.DisposeStaticTree();
             Partition.DisposeRows();
             StaticBodies.Dispose();
@@ -247,6 +249,16 @@ namespace Unity.Physics.Stepping
         {
             BuildStage.BuildForQueries(store, globals, query, ref world, ref Partition, ref StaticBodies, ref Trees,
                 ref Queries, ref Colliders, ref forcesApplied, ref VesselData.vesselsFilled);
+        }
+
+        /// <summary>Whether queries can be rebuilt while the ECS singleton exposes the mixed world.</summary>
+        internal bool CanBuildNativeQueries() => CanWriteContainers() && NativeQueryWorldState.CanWriteBodies(in world);
+
+        /// <summary>Build the query world apart from the mixed world, which the ECS singleton still exposes.</summary>
+        internal void BuildNativeQueries()
+        {
+            BuildStage.BuildNativeQueries(store, globals, query, ref world, ref Partition, ref NativeQueries, ref Trees,
+                ref Queries, ref Colliders, ref forcesApplied);
         }
 
         /// <summary>

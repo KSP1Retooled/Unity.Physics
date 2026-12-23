@@ -157,8 +157,7 @@ namespace KSP.Retooled.Physics.Host
                 return state->OnlyRefitPending ? StoreConstants.QueryWorldBuilt : StoreConstants.QueryWorldDeferred;
             }
 
-            // The ECS singleton still exposes the mixed world. A legacy query reads the last completed step
-            // while that world is published.
+            // The ECS singleton still exposes the mixed world, so native queries get a world of their own.
             if (state->HasEntityBodies && store->queryWorld != null)
             {
                 state->FinishPendingRefit();
@@ -167,7 +166,13 @@ namespace KSP.Retooled.Physics.Host
                     return StoreConstants.QueryWorldBuilt;
                 }
 
-                return StoreConstants.QueryWorldDeferred;
+                if (!state->CanBuildNativeQueries())
+                {
+                    return StoreConstants.QueryWorldDeferred;
+                }
+
+                StepEntryPoints.BuildNativeQueries(state);
+                return StoreConstants.QueryWorldBuilt;
             }
 
             if (!state->CanWriteContainers())
