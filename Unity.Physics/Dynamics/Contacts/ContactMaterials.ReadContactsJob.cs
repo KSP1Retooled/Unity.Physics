@@ -113,6 +113,8 @@ namespace Unity.Physics.Dynamics.Contacts
                     bool kept = Begin(ref *header, ref output.Records, output.Points.Length, out float touchDistance,
                         out MeshFace face);
                     int wake = MixedWakeTarget(*header);
+                    bool touchesEntity = !kept && TouchesEntityBody(*header);
+                    int firstPoint = output.Points.Length;
                     for (int i = 0; i < header->NumContacts; i++)
                     {
                         var point = (Unity.Physics.ContactPoint*)reader.ReadUnsafePtr(sizeof(Unity.Physics.ContactPoint));
@@ -122,6 +124,11 @@ namespace Unity.Physics.Dynamics.Contacts
                             {
                                 Interlocked.Exchange(ref MixedWakes[wake + 1], 1);
                                 wake = -1;
+                            }
+
+                            if (touchesEntity)
+                            {
+                                output.Points.Add(new ManifoldPoint { Position = point->Position, Distance = point->Distance });
                             }
 
                             continue;
@@ -146,9 +153,22 @@ namespace Unity.Physics.Dynamics.Contacts
                         output.Wakes |= record.Touching && !record.Trigger
                             && WakePropagation.WakeTouchedBodiesJob.Wakes(Store + record.RowA, Store + record.RowB);
                     }
+                    else if (touchesEntity)
+                    {
+                        // The report has no record for an entity contact, so its points are needed only for this test.
+                        var patch = new ManifoldRecord { FirstPoint = firstPoint, PointCount = header->NumContacts };
+                        header->FreeTwist = TouchesAtOnePoint(ref patch, ref output.Points, 0);
+                        output.Points.Length = firstPoint;
+                    }
                 }
 
                 reader.EndForEachIndex();
+            }
+
+            private bool TouchesEntityBody(in ContactHeader header)
+            {
+                return (header.JacobianFlags & (JacobianFlags.Disabled | JacobianFlags.IsTrigger)) == 0
+                    && (Bodies[header.BodyPair.BodyIndexA].EntityOwned || Bodies[header.BodyPair.BodyIndexB].EntityOwned);
             }
 
             private int MixedWakeTarget(in ContactHeader header)
