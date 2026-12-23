@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.24)
 
-# The game ships x86_64 only, and a fresh macOS configure on an arm64 host would otherwise build for arm64.
+# The game has x86_64 and arm64 macOS players, so the plug-in is one universal binary that both load.
 if(APPLE)
-    set(CMAKE_OSX_ARCHITECTURES "x86_64" CACHE STRING "" FORCE)
+    set(CMAKE_OSX_ARCHITECTURES "x86_64;arm64" CACHE STRING "" FORCE)
     # Unity's macOS player runs on macOS 12, so the plug-in must not need anything newer. check-links.py verifies it.
     set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "" FORCE)
 endif()

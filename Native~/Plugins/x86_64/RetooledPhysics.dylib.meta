@@ -27,7 +27,7 @@ PluginImporter:
     OSXUniversal:
       enabled: 1
       settings:
-        CPU: x86_64
+        CPU: AnyCPU
     Win:
       enabled: 0
       settings:

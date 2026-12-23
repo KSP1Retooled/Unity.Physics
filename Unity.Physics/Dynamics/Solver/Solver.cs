@@ -546,6 +546,7 @@ namespace Unity.Physics
                             contactJacobian.CoefficientOfFriction = contactHeader.CoefficientOfFriction;
                             contactJacobian.CoefficientOfRestitution = contactHeader.CoefficientOfRestitution;
                             contactJacobian.MaxNormalImpulse = contactHeader.MaxNormalImpulse;
+                            contactJacobian.FreeTwist = contactHeader.FreeTwist;
                             contactJacobian.SumImpulsesOverSubsteps = 0.0f;
                             contactJacobian.SumImpulsesOverSolverIterations = 0.0f;
                             contactJacobian.NormalImpulseOverSubsteps = 0.0f;
