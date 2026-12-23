@@ -113,13 +113,24 @@ namespace Unity.Physics.Stepping.State
         internal void PublishQueryWorld(WorldData* store, QueryWorld* query, ref PhysicsWorld world,
             bool hasEntityBodies = false)
         {
+            Publish(store, query, ref world, hasEntityBodies);
+            builtWhole = true;
+        }
+
+        /// <summary>Publishes a query world other than the built world, which <see cref="builtWhole"/> describes.</summary>
+        internal void PublishNativeWorld(WorldData* store, QueryWorld* query, ref PhysicsWorld world)
+        {
+            Publish(store, query, ref world, false);
+        }
+
+        private void Publish(WorldData* store, QueryWorld* query, ref PhysicsWorld world, bool hasEntityBodies)
+        {
             query->Collision = world.CollisionWorld;
             query->Collision.Broadphase.StoreQueriesOnly = hasEntityBodies;
             query->Bodies = queryBodies.GetUnsafeReadOnlyPtr();
             query->Shapes = queryShapes.GetUnsafePtr();
             query->ShapeCount = queryShapes.Length;
             store->queryWorld = query;
-            builtWhole = true;
         }
 
         internal bool BeginBuild(WorldData* store)

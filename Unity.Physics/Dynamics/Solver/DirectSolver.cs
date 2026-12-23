@@ -1576,7 +1576,10 @@ namespace Unity.Physics
                                             SetSubVector3(J_frictionDir1, frictionDir1, startColumnA);
                                             SetSubVector3(J_frictionDir0, math.cross(s_A_avg, frictionDir0), startColumnA + 3);
                                             SetSubVector3(J_frictionDir1, math.cross(s_A_avg, frictionDir1), startColumnA + 3);
-                                            SetSubVector3(J_frictionNormal, normal, startColumnA + 3);
+                                            if (!contactJacobian.FreeTwist)
+                                            {
+                                                SetSubVector3(J_frictionNormal, normal, startColumnA + 3);
+                                            }
                                         }
 
                                         if (!bodyBIsStatic)
@@ -1588,7 +1591,10 @@ namespace Unity.Physics
                                             SetSubVector3(J_frictionDir1, -frictionDir1, startColumnB);
                                             SetSubVector3(J_frictionDir0, -math.cross(s_B_avg, frictionDir0), startColumnB + 3);
                                             SetSubVector3(J_frictionDir1, -math.cross(s_B_avg, frictionDir1), startColumnB + 3);
-                                            SetSubVector3(J_frictionNormal, -normal, startColumnB + 3);
+                                            if (!contactJacobian.FreeTwist)
+                                            {
+                                                SetSubVector3(J_frictionNormal, -normal, startColumnB + 3);
+                                            }
                                         }
 
                                         float3 surfaceVelLocal = float3.zero;
@@ -1600,7 +1606,8 @@ namespace Unity.Physics
                                             surfaceVelLocal.x = math.dot(surfaceVel.LinearVelocity, frictionDir0);
                                             surfaceVelLocal.y = math.dot(surfaceVel.LinearVelocity, frictionDir1);
                                             // angular surface velocity in contact space (twist around contact normal)
-                                            surfaceVelLocal.z = math.dot(surfaceVel.AngularVelocity, normal);
+                                            // A manifold that turns freely keeps the row, empty, so that the rows stay three.
+                                            surfaceVelLocal.z = contactJacobian.FreeTwist ? 0.0f : math.dot(surfaceVel.AngularVelocity, normal);
                                         }
 
                                         // set target velocity

@@ -29,17 +29,20 @@ namespace KSP.Retooled.Physics.Editor
                 return;
             }
 
+            // The macOS plug-in is a universal binary, which Intel and Apple silicon Macs both load.
+            string cpu = Application.platform == RuntimePlatform.OSXEditor ? "AnyCPU" : "x86_64";
+
             importer.isPreloaded = true;
             importer.SetCompatibleWithAnyPlatform(false);
             importer.SetCompatibleWithEditor(true);
-            importer.SetEditorData("CPU", "x86_64");
+            importer.SetEditorData("CPU", cpu);
             importer.SetEditorData("OS", EditorOperatingSystem());
 
             BuildTarget player = PlayerTarget();
             foreach (BuildTarget target in new[] { BuildTarget.StandaloneWindows64, BuildTarget.StandaloneOSX, BuildTarget.StandaloneLinux64 })
             {
                 importer.SetCompatibleWithPlatform(target, target == player);
-                importer.SetPlatformData(target, "CPU", target == player ? "x86_64" : "None");
+                importer.SetPlatformData(target, "CPU", target == player ? cpu : "None");
             }
 
             importer.SaveAndReimport();

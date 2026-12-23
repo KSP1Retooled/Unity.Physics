@@ -177,6 +177,9 @@ namespace Unity.Physics
 
         // The most normal impulse the manifold may apply in this step, or zero for no limit.
         public float MaxNormalImpulse;
+
+        // Whether the manifold leaves spin about its normal alone. The angular friction row then does nothing.
+        public bool FreeTwist;
         public float SumImpulsesOverSubsteps;
         public float SumImpulsesOverSolverIterations;
 
@@ -292,6 +295,11 @@ namespace Unity.Physics
                     math.mul(worldFromA.InverseRotation, contactJacobian.BaseJacobian.Normal);
                 contactJacobian.AngularFriction.AngularB =
                     math.mul(worldFromB.InverseRotation, -contactJacobian.BaseJacobian.Normal);
+                if (contactJacobian.FreeTwist)
+                {
+                    contactJacobian.AngularFriction.AngularA = float3.zero;
+                    contactJacobian.AngularFriction.AngularB = float3.zero;
+                }
 
                 float3 temp = contactJacobian.AngularFriction.AngularA * contactJacobian.AngularFriction.AngularA * velocityA.InverseInertia;
                 temp += contactJacobian.AngularFriction.AngularB * contactJacobian.AngularFriction.AngularB * velocityB.InverseInertia;
@@ -312,6 +320,13 @@ namespace Unity.Physics
                     JacobianUtilities.CalculateInvEffectiveMassOffDiag(
                         contactJacobian.Friction1.AngularA, contactJacobian.AngularFriction.AngularA, velocityA.InverseInertia,
                         contactJacobian.Friction1.AngularB, contactJacobian.AngularFriction.AngularB, velocityB.InverseInertia));
+
+                // A row that does nothing has no mass of its own and no share in the other two, so the matrix stays
+                // invertible with the row cut out of it.
+                if (contactJacobian.FreeTwist)
+                {
+                    invEffectiveMassDiag.z = 1.0f;
+                }
 
                 // Invert the matrix and store it to the jacobians
                 if (!JacobianUtilities.InvertSymmetricMatrix(
@@ -566,6 +581,12 @@ namespace Unity.Physics
 
                     // Calculate the impulse
                     imp = math.mul(effectiveMass, new float3(dv0, dv1, dva));
+                }
+
+                // A moving surface would otherwise still ask for an impulse here, and take a share of the limit below.
+                if (FreeTwist)
+                {
+                    imp.z = 0.0f;
                 }
 
                 // Clip TODO.ma calculate some contact radius and use it to influence balance between linear and angular friction

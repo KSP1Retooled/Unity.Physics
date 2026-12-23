@@ -149,7 +149,7 @@ public sealed class HybridEntityPhysicsTests : PhysicsScene
             nativeBox.transform.position += UnityEngine.Vector3.right * 5f;
             UnityEngine.Physics.SyncTransforms();
             Assert.That(UnityEngine.Physics.Raycast(new UnityEngine.Vector3(50f, 3f, 0f), UnityEngine.Vector3.down,
-                5f), Is.True);
+                5f), Is.False);
             using EntityQuery query = Manager.CreateEntityQuery(ComponentType.ReadOnly<EntityColliderWorld>());
             EntityColliderWorld publication = query.GetSingleton<EntityColliderWorld>();
             Assert.That(publication.TryGetSnapshot(Manager, out PhysicsWorldSingleton world), Is.True);
@@ -555,6 +555,283 @@ public sealed class HybridEntityPhysicsTests : PhysicsScene
             if (link != Entity.Null)
                 Manager.DestroyEntity(link);
 
+            Manager.DestroyEntity(body);
+            Simulate();
+        }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ACapsuleTurnsInPlaceAcrossAMixedContact(bool entityCapsule)
+    {
+        const float speed = 4f;
+        const int steps = 50;
+        using var box = BoxCollider.Create(new BoxGeometry { Orientation = quaternion.identity, Size = new float3(20f, 1f, 20f) });
+        using var capsule = CapsuleCollider.Create(new CapsuleGeometry
+        {
+            Vertex0 = new float3(0f, -0.115f, 0f),
+            Vertex1 = new float3(0f, 0.115f, 0f),
+            Radius = 0.12f,
+        });
+        Entity entity;
+        UnityEngine.Rigidbody native = null;
+        if (entityCapsule)
+        {
+            Ground();
+            entity = CreateBody(new float3(0f, 0.24f, 0f));
+            PhysicsMass mass = PhysicsMass.CreateDynamic(capsule.Value.MassProperties, 0.09f);
+            mass.InverseInertia.x = 0f;
+            mass.InverseInertia.z = 0f;
+            Manager.SetComponentData(entity, mass);
+            Manager.SetComponentData(entity, new PhysicsGravityFactor { Value = 1f });
+            Manager.AddComponentData(entity, new PhysicsCollider { Value = capsule });
+        }
+        else
+        {
+            entity = CreateStatic(new float3(0f, -0.5f, 0f), box);
+            UnityEngine.GameObject holder = Track(new UnityEngine.GameObject("capsule"));
+            holder.transform.position = new UnityEngine.Vector3(0f, 0.24f, 0f);
+            var collider = holder.AddComponent<UnityEngine.CapsuleCollider>();
+            collider.radius = 0.12f;
+            collider.height = 0.47f;
+            native = holder.AddComponent<UnityEngine.Rigidbody>();
+            native.mass = 0.09f;
+            native.constraints = UnityEngine.RigidbodyConstraints.FreezeRotationX | UnityEngine.RigidbodyConstraints.FreezeRotationZ;
+        }
+
+        try
+        {
+            Simulate(25);
+            float yaw = 0f;
+            float last = Yaw(entity, native);
+            for (int i = 0; i < steps; i++)
+            {
+                if (native != null)
+                {
+                    native.angularVelocity = speed * UnityEngine.Vector3.up;
+                }
+                else
+                {
+                    PhysicsVelocity motion = Manager.GetComponentData<PhysicsVelocity>(entity);
+                    motion.Angular = new float3(0f, speed, 0f);
+                    Manager.SetComponentData(entity, motion);
+                }
+
+                Simulate();
+                float now = Yaw(entity, native);
+                yaw += UnityEngine.Mathf.DeltaAngle(last, now);
+                last = now;
+            }
+
+            float commanded = math.degrees(speed * steps * Step);
+            Assert.That(yaw, Is.EqualTo(commanded).Within(0.02f * commanded));
+            float height = native != null ? native.position.y : Manager.GetComponentData<LocalTransform>(entity).Position.y;
+            Assert.That(height, Is.EqualTo(0.235f).Within(0.02f), "it still stands on the ground");
+        }
+        finally
+        {
+            Manager.DestroyEntity(entity);
+            Simulate();
+        }
+    }
+
+    private static float Yaw(Entity entity, UnityEngine.Rigidbody native)
+    {
+        UnityEngine.Quaternion rotation = native != null ? native.rotation : Manager.GetComponentData<LocalTransform>(entity).Rotation;
+        return rotation.eulerAngles.y;
+    }
+
+    [Test]
+    public void AFlatEntityBoxStillStopsSpinning()
+    {
+        Ground();
+        using var box = BoxCollider.Create(new BoxGeometry { Orientation = quaternion.identity, Size = new float3(1f) });
+        Entity body = CreateBody(new float3(0f, 0.5f, 0f));
+        try
+        {
+            Manager.AddComponentData(body, new PhysicsCollider { Value = box });
+            Manager.SetComponentData(body, PhysicsMass.CreateDynamic(box.Value.MassProperties, 1f));
+            Manager.SetComponentData(body, new PhysicsGravityFactor { Value = 1f });
+            Simulate(25);
+            Manager.SetComponentData(body, new PhysicsVelocity { Angular = new float3(0f, 4f, 0f) });
+
+            Simulate(50);
+
+            Assert.That(Manager.GetComponentData<PhysicsVelocity>(body).Angular.y, Is.EqualTo(0f).Within(0.05f));
+        }
+        finally
+        {
+            Manager.DestroyEntity(body);
+            Simulate();
+        }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ANativeWheelStandsOnAnEntityBody(bool movingPlatform)
+    {
+        using var box = BoxCollider.Create(new BoxGeometry { Orientation = quaternion.identity, Size = new float3(20f, 1f, 20f) });
+        Entity platform = CreateStatic(new float3(0f, -0.5f, 0f), box);
+        if (movingPlatform)
+        {
+            // Heavy enough that the wheel barely pushes it down. It has no gravity.
+            Manager.AddComponentData(platform, new PhysicsVelocity());
+            Manager.AddComponentData(platform, PhysicsMass.CreateDynamic(box.Value.MassProperties, 1e7f));
+            Manager.AddComponentData(platform, new PhysicsGravityFactor());
+            Manager.AddComponent<Simulate>(platform);
+        }
+
+        (UnityEngine.Rigidbody body, UnityEngine.WheelCollider wheel) = Unicycle();
+        try
+        {
+            Simulate(200);
+
+            Assert.That(body.position.y, Is.EqualTo(0.85f).Within(0.02f));
+            Assert.That(wheel.isGrounded, Is.True);
+            Assert.That(wheel.GetGroundHit(out UnityEngine.WheelHit hit), Is.True);
+            Assert.That(hit.collider == null, Is.True, "an entity body has no collider to report");
+            Assert.That(hit.force, Is.EqualTo(100f * -Gravity).Within(20f));
+            Assert.That(hit.point.y, Is.EqualTo(0f).Within(0.02f));
+            if (movingPlatform)
+            {
+                Assert.That(Manager.GetComponentData<PhysicsVelocity>(platform).Linear.y, Is.LessThan(0f), "the wheel pushes back");
+            }
+        }
+        finally
+        {
+            Manager.DestroyEntity(platform);
+            Simulate();
+        }
+    }
+
+    [TestCase("trigger")]
+    [TestCase("ignored layer")]
+    public void ANativeWheelPassesThroughAnEntityBodyThatItDoesNotCollideWith(string reason)
+    {
+        CollisionFilter filter = CollisionFilter.Default;
+        Material material = Material.Default;
+        if (reason == "trigger")
+        {
+            material.CollisionResponse = CollisionResponsePolicy.RaiseTriggerEvents;
+        }
+        else
+        {
+            // The wheel is on layer 0.
+            filter.CollidesWith = ~1u;
+        }
+
+        using var box = BoxCollider.Create(new BoxGeometry { Orientation = quaternion.identity, Size = new float3(20f, 1f, 20f) },
+            filter, material);
+        Entity platform = CreateStatic(new float3(0f, -0.5f, 0f), box);
+        (UnityEngine.Rigidbody body, UnityEngine.WheelCollider wheel) = Unicycle();
+        try
+        {
+            Simulate(5);
+
+            Assert.That(wheel.isGrounded, Is.False);
+            Assert.That(body.linearVelocity.y, Is.EqualTo(5f * Step * Gravity).Within(0.01f));
+        }
+        finally
+        {
+            Manager.DestroyEntity(platform);
+            Simulate();
+        }
+    }
+
+    /// <summary>A 100 kg body on one wheel, which rests with its body at 0.85 m.</summary>
+    private (UnityEngine.Rigidbody Body, UnityEngine.WheelCollider Wheel) Unicycle()
+    {
+        UnityEngine.GameObject chassis = Box(new UnityEngine.Vector3(0f, 0.9f, 0f), new UnityEngine.Vector3(2f, 0.4f, 3f));
+        var body = chassis.AddComponent<UnityEngine.Rigidbody>();
+        body.mass = 100f;
+        body.freezeRotation = true;
+        UnityEngine.GameObject holder = Track(new UnityEngine.GameObject("wheel"));
+        holder.transform.SetParent(chassis.transform, false);
+        holder.transform.localPosition = new UnityEngine.Vector3(0f, -0.2f, 0f);
+        var wheel = holder.AddComponent<UnityEngine.WheelCollider>();
+        wheel.radius = 0.5f;
+        wheel.suspensionDistance = 0.3f;
+        wheel.suspensionSpring = new UnityEngine.JointSpring { spring = 35000f, damper = 4500f, targetPosition = 0.5f };
+        return (body, wheel);
+    }
+
+    [Test]
+    public void NativeQueriesFollowANativeBodyThatChangesBetweenSteps()
+    {
+        Ground();
+        UnityEngine.BoxCollider moved = Box(new UnityEngine.Vector3(50f, 1f, 0f), UnityEngine.Vector3.one).GetComponent<UnityEngine.BoxCollider>();
+        UnityEngine.GameObject removed = Box(new UnityEngine.Vector3(70f, 1f, 0f), UnityEngine.Vector3.one);
+        Entity body = CreateBody(new float3(0f, 3f, 0f));
+        try
+        {
+            Simulate();
+            Assert.That(HitsNative(50f), Is.True);
+            Assert.That(HitsNative(70f), Is.True);
+
+            moved.transform.position += UnityEngine.Vector3.right * 5f;
+            UnityEngine.Physics.SyncTransforms();
+            Assert.That(HitsNative(50f), Is.False, "the old position");
+            Assert.That(HitsNative(55f), Is.True, "the new position");
+
+            // Resizing a box replaces its collider, and the mixed world must not keep the old one.
+            moved.size = new UnityEngine.Vector3(5f, 1f, 1f);
+            UnityEngine.Object.DestroyImmediate(removed);
+            Assert.That(HitsNative(57f), Is.True, "the new size");
+            Assert.That(HitsNative(70f), Is.False, "the removed box");
+            PhysicsWorld mixed = SolvedWorld();
+            Assert.That(mixed.GetRigidBodyIndex(body), Is.GreaterThanOrEqualTo(0), "the mixed world stays published");
+            Assert.That(CastMixed(in mixed, 70f), Is.False, "the removed box in the mixed world");
+            CastMixed(in mixed, 50f);
+
+            Simulate();
+            Assert.That(HitsNative(57f), Is.True, "the new size after a step");
+            Assert.That(HitsNative(50f), Is.False, "the old position after a step");
+            mixed = SolvedWorld();
+            Assert.That(CastMixed(in mixed, 57f), Is.True, "the mixed world after a step");
+        }
+        finally
+        {
+            Manager.DestroyEntity(body);
+            Simulate();
+        }
+    }
+
+    private static bool HitsNative(float x) =>
+        UnityEngine.Physics.Raycast(new UnityEngine.Vector3(x, 4f, 0f), UnityEngine.Vector3.down, 6f);
+
+    private static bool CastMixed(in PhysicsWorld world, float x) => world.CollisionWorld.CastRay(new RaycastInput
+    {
+        Start = new float3(x, 4f, 0f),
+        End = new float3(x, -2f, 0f),
+        Filter = CollisionFilter.Default,
+    });
+
+    private static Entity CreateStatic(float3 position, BlobAssetReference<Collider> collider)
+    {
+        Entity body = Manager.CreateEntity(typeof(PhysicsWorldIndex), typeof(LocalTransform), typeof(PhysicsCollider));
+        Manager.SetComponentData(body, LocalTransform.FromPosition(position));
+        Manager.SetComponentData(body, new PhysicsCollider { Value = collider });
+        return body;
+    }
+
+    [TestCase(0f, 6f)]
+    [TestCase(2f, 2f)]
+    [TestCase(8f, 6f)]
+    public void ASpinLimitOfZeroMeansNoLimit(float limit, float expected)
+    {
+        Ground();
+        Entity body = CreateBody(new float3(30f, 5f, 0f));
+        try
+        {
+            Manager.AddComponentData(body, new BodyPhysicsControl { MaxAngularVelocity = limit, DisableCollisions = true });
+            Manager.SetComponentData(body, new PhysicsVelocity { Angular = new float3(0f, 6f, 0f) });
+
+            Simulate(5);
+
+            Assert.That(Manager.GetComponentData<PhysicsVelocity>(body).Angular.y, Is.EqualTo(expected).Within(0.01f));
+        }
+        finally
+        {
             Manager.DestroyEntity(body);
             Simulate();
         }

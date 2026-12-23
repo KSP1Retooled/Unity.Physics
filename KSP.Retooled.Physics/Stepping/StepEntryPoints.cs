@@ -127,6 +127,14 @@ namespace KSP.Retooled.Physics.Stepping
             }
         }
 
+        [BurstCompile]
+        internal static void BuildNativeQueries(StoreStepper* state)
+        {
+            NoteRunInMono();
+            BodyEntities.PrepareForJobs(state->Store);
+            state->BuildNativeQueries();
+        }
+
         private static void FinishStep(StoreStepper* state, Simulation simulation, float deltaTime, JobHandle systems,
             in EntityMotionExport export)
         {

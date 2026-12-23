@@ -881,7 +881,7 @@ namespace Unity.Physics.Systems
                         {
                             float limit = controls[i].MaxAngularVelocity;
                             float speedSquared = math.lengthsq(velocity.Angular);
-                            if (speedSquared > limit * limit)
+                            if (limit > 0f && speedSquared > limit * limit)
                                 velocity.Angular *= limit * math.rsqrt(speedSquared);
                         }
 

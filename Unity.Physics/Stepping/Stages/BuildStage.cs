@@ -312,5 +312,40 @@ namespace Unity.Physics.Stepping.Stages
             queries.FinishQuerySnapshot();
             queries.PublishQueryWorld(store, query, ref world);
         }
+
+        /// <summary>
+        /// Build a separate world of native bodies for queries, and leave the mixed world to the ECS singleton. The mixed
+        /// world keeps the poses of the last step.
+        /// </summary>
+        internal static void BuildNativeQueries(WorldData* store, StoreGlobals* globals, QueryWorld* query,
+            ref PhysicsWorld mixed, ref BodyPartition mixedPartition, ref NativeQueryWorldState native, ref TreeState trees,
+            ref QuerySnapshotState queries, ref ColliderState colliders, ref JobHandle forcesApplied)
+        {
+            forcesApplied.Complete();
+            colliders.RefreshColliders(store, globals, trees.colliderChanges, default).Complete();
+            if (colliders.colliderWork.Length != 0)
+            {
+                // The next step decides whether to keep the mixed world's static tree from its own refresh, which won't
+                // list the colliders that this one replaced. Make it build the tree again.
+                queries.builtWhole = false;
+            }
+
+            new NativeQueryWorldState.RepointCollidersJob
+            {
+                Store = store->bodies,
+                StoreCount = (int)store->bodyCount,
+                Bodies = mixed.Bodies,
+                NativeDynamics = mixedPartition.dynamicIndices.Length,
+                NativeStatics = mixedPartition.staticIndices.Length,
+                FirstStatic = mixed.NumDynamicBodies,
+            }.Run();
+
+            JobHandle built = native.ScheduleBuild(store);
+            queries.ScheduleQuerySnapshot(store, globals, ref native.world, ref native.partition, built).Complete();
+            built.Complete();
+            native.FinishBuild();
+            queries.FinishQuerySnapshot();
+            queries.PublishNativeWorld(store, query, ref native.world);
+        }
     }
 }

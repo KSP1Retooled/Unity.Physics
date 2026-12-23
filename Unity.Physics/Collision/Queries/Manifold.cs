@@ -19,6 +19,9 @@ namespace Unity.Physics
 
         // The most normal impulse the manifold may apply in this step, or zero for no limit.
         public float MaxNormalImpulse;
+
+        // Whether the manifold has no friction about its normal.
+        public bool FreeTwist;
         public ColliderKeyPair ColliderKeys;
 
         // One bit per point, in stream order. Keep rejected points available for contact reporting.
