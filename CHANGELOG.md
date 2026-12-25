@@ -8,7 +8,9 @@ uid: changelog
 ### Fixed
 - Kerbals can turn in place on EVA. A contact that touches at one point no longer resists spin about its normal, as in
   PhysX. Before, it resisted that spin with all of its friction, so a kerbal that stood on the ground or on a hull could
-  not turn. Contacts with a wider patch still resist spin, and friction against sliding is unchanged.
+  not turn. Contacts with a wider patch still resist spin.
+- A capsule that stands on a slope or a hull no longer has twice the sliding friction that it should. The far end of the
+  capsule, which does not touch, counted as a second point of contact.
 
 ## 0.1.8
 ### Fixed
