@@ -270,23 +270,24 @@ public sealed class HybridEntityPhysicsTests : PhysicsScene
     [TestCase(90f)]
     public void ABrakedEntityVehicleHoldsStillOnASlope(float headingDegrees)
     {
-        float3 drift = DriveOnSlope(10f, headingDegrees, float3.zero, 100, out float3 velocity);
+        float3 drift = DriveOnSlope(10f, headingDegrees, float3.zero, 100, out float3 groundVelocity);
 
-        Assert.That(math.length(drift), Is.LessThan(0.01f), $"moved {drift} m in 2 s, velocity {velocity}");
+        Assert.That(math.length(drift), Is.LessThan(0.01f), $"moved {drift} m in 2 s, velocity {groundVelocity}");
     }
 
     [Test]
     public void EntityWheelsStopASidewaysSlideWithoutReversingIt()
     {
-        DriveOnSlope(0f, 0f, new float3(0.05f, 0f, 0f), 1, out float3 velocity);
+        DriveOnSlope(0f, 0f, new float3(0.05f, 0f, 0f), 1, out float3 groundVelocity);
 
-        Assert.That(velocity.x, Is.InRange(-0.005f, 0.025f), "sideways speed in m/s, one step after 0.05 m/s");
+        Assert.That(groundVelocity.x, Is.EqualTo(0f).Within(0.005f), "sideways speed in m/s, one step after 0.05 m/s");
     }
 
     /// <summary>
     /// Lets a braked vehicle with four wheels settle on a slope, adds a velocity, and returns how far it then moves.
+    /// The ground velocity is that of the vehicle where it meets the ground, because the chassis itself also rolls.
     /// </summary>
-    private float3 DriveOnSlope(float slopeDegrees, float headingDegrees, float3 push, int steps, out float3 velocity)
+    private float3 DriveOnSlope(float slopeDegrees, float headingDegrees, float3 push, int steps, out float3 groundVelocity)
     {
         quaternion slope = quaternion.RotateX(math.radians(slopeDegrees));
         float3 normal = math.rotate(slope, math.up());
@@ -349,8 +350,13 @@ public sealed class HybridEntityPhysicsTests : PhysicsScene
             settled.Linear += push;
             Manager.SetComponentData(chassis, settled);
             Step(steps);
-            velocity = Manager.GetComponentData<PhysicsVelocity>(chassis).Linear;
-            return Manager.GetComponentData<LocalTransform>(chassis).Position - start;
+            PhysicsVelocity velocity = Manager.GetComponentData<PhysicsVelocity>(chassis);
+            LocalTransform transform = Manager.GetComponentData<LocalTransform>(chassis);
+            quaternion inertiaRotation = Manager.GetComponentData<PhysicsMass>(chassis).InertiaOrientation;
+            float3 angular = math.rotate(math.mul(transform.Rotation, inertiaRotation), velocity.Angular);
+            float height = math.dot(transform.Position, normal);
+            groundVelocity = velocity.Linear + math.cross(angular, -height * normal);
+            return transform.Position - start;
         }
         finally
         {
