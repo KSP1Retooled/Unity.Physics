@@ -409,6 +409,56 @@ public sealed class HybridEntityPhysicsTests : PhysicsScene
         }
     }
 
+    [TestCase(EntityJointDriveMode.Position)]
+    [TestCase(EntityJointDriveMode.Rotation)]
+    [TestCase(EntityJointDriveMode.AngularVelocity)]
+    public void ADisabledDriveStopsPushing(EntityJointDriveMode mode)
+    {
+        Ground();
+        Entity chassis = CreateBody(new float3(30f, 2f, 0f));
+        Entity carriage = CreateBody(new float3(30f, 2f, 0f));
+        Entity motor = Manager.CreateEntity(typeof(PhysicsWorldIndex), typeof(PhysicsConstrainedBodyPair),
+            typeof(PhysicsJoint), typeof(EntityJointDrive));
+        try
+        {
+            Manager.SetComponentData(motor, new PhysicsConstrainedBodyPair(carriage, chassis, enableCollision: false));
+            Manager.SetComponentData(motor, PhysicsJoint.CreateFixed(BodyFrame.Identity, BodyFrame.Identity));
+            Manager.SetComponentData(motor, new EntityJointDrive
+            {
+                Mode = mode,
+                Target = 0.8f,
+                MaximumForce = 8f,
+                Frequency = 5f,
+                DampingRatio = 1f
+            });
+            Simulate(3);
+            Assert.That(Speed(), Is.GreaterThan(0.05f), "the drive pushes while it is enabled");
+
+            Manager.SetComponentEnabled<EntityJointDrive>(motor, false);
+            Manager.SetComponentData(chassis, default(PhysicsVelocity));
+            Manager.SetComponentData(carriage, default(PhysicsVelocity));
+            Simulate(10);
+            Assert.That(Speed(), Is.LessThan(0.001f), "the drive pushes after it is disabled");
+
+            Manager.SetComponentEnabled<EntityJointDrive>(motor, true);
+            Simulate(3);
+            Assert.That(Speed(), Is.GreaterThan(0.05f), "the drive pushes again");
+        }
+        finally
+        {
+            Manager.DestroyEntity(motor);
+            Manager.DestroyEntity(carriage);
+            Manager.DestroyEntity(chassis);
+            Simulate();
+        }
+
+        float Speed()
+        {
+            PhysicsVelocity velocity = Manager.GetComponentData<PhysicsVelocity>(carriage);
+            return math.length(velocity.Linear) + math.length(velocity.Angular);
+        }
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public void ServoTravelStopHoldsAgainstTheMotor(bool rotation)

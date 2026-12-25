@@ -1,5 +1,7 @@
 using Unity.Burst;
+using Unity.Collections;
 using Unity.Entities;
+using Unity.Mathematics;
 using Unity.Physics;
 using Unity.Physics.Systems;
 
@@ -26,6 +28,7 @@ namespace KSP.Retooled.Physics.Stepping
                 return;
 
             state.Dependency = new ApplyDrives { Step = step }.ScheduleParallel(state.Dependency);
+            state.Dependency = new ReleaseDrives().ScheduleParallel(state.Dependency);
         }
 
         [BurstCompile]
@@ -53,6 +56,30 @@ namespace KSP.Retooled.Physics.Stepping
                             drive.Frequency, drive.DampingRatio);
                         break;
                 }
+            }
+        }
+
+        /// <summary>Takes the force from the motors of drives that are disabled.</summary>
+        [BurstCompile]
+        [WithDisabled(typeof(EntityJointDrive))]
+        private partial struct ReleaseDrives : IJobEntity
+        {
+            private static void Execute(ref PhysicsJoint joint)
+            {
+                FixedList512Bytes<Constraint> constraints = joint.GetConstraints();
+                bool released = false;
+                for (int i = 0; i < constraints.Length; i++)
+                {
+                    ref Constraint constraint = ref constraints.ElementAt(i);
+                    if (constraint.IsNonMotorizedConstraint || constraint.MaxImpulse.x == 0f)
+                        continue;
+
+                    constraint.MaxImpulse = float3.zero;
+                    released = true;
+                }
+
+                if (released)
+                    joint.SetConstraints(constraints);
             }
         }
     }
