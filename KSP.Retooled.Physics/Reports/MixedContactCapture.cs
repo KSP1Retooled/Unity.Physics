@@ -109,15 +109,7 @@ namespace KSP.Retooled.Physics.Reports
                     return;
 
                 ref CollisionEventData data = ref collision.EventData.Value;
-                float3 point = float3.zero;
-                for (int i = 0; i < data.NumNarrowPhaseContactPoints; i++)
-                {
-                    point += data.AccessContactPoint(i).Position;
-                }
-
-                if (data.NumNarrowPhaseContactPoints != 0)
-                    point /= data.NumNarrowPhaseContactPoints;
-
+                float3 point = TouchingPoint(ref data);
                 var contact = new BodyContactEvent
                 {
                     Position = point,
@@ -127,6 +119,34 @@ namespace KSP.Retooled.Physics.Reports
                         - PointVelocity(collision.BodyIndexB, collision.InputVelocityB, point, collision.TimeStep),
                 };
                 SendBoth(a, b, collision.ColliderKeyA, collision.ColliderKeyB, contact);
+            }
+
+            /// <summary>
+            /// The middle of the points that touch. When a body hits with its tip, the narrow phase also reports corners
+            /// that are still far from the surface.
+            /// </summary>
+            private static float3 TouchingPoint(ref CollisionEventData data)
+            {
+                const float tolerance = 0.01f;
+                float nearest = float.MaxValue;
+                for (int i = 0; i < data.NumNarrowPhaseContactPoints; i++)
+                {
+                    nearest = math.min(nearest, data.AccessContactPoint(i).Distance);
+                }
+
+                float3 sum = float3.zero;
+                int count = 0;
+                for (int i = 0; i < data.NumNarrowPhaseContactPoints; i++)
+                {
+                    ContactPoint contact = data.AccessContactPoint(i);
+                    if (contact.Distance <= math.max(nearest, 0f) + tolerance)
+                    {
+                        sum += contact.Position;
+                        count++;
+                    }
+                }
+
+                return sum / math.max(count, 1);
             }
 
             /// <summary>The velocity of a body at a contact, before the solver changed it.</summary>
