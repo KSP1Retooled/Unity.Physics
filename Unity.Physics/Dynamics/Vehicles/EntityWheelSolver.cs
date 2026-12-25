@@ -31,7 +31,8 @@ internal struct EntityWheelSolver
         if (count == 0 || dt <= 0f)
             return dependency;
 
-        var impulses = new NativeParallelMultiHashMap<int, Impulse>(3 * count, Allocator);
+        var contacts = new NativeArray<Contact>(count, Allocator.ToAllocator);
+        NativeArray<int> firstWheels = Wheels.CalculateBaseEntityIndexArrayAsync(Allocator, dependency, out dependency);
         JobHandle gathered = new Gather
         {
             Inputs = InputType,
@@ -42,25 +43,46 @@ internal struct EntityWheelSolver
             Collision = world.CollisionWorld,
             Motions = world.MotionDatas,
             Velocities = world.MotionVelocities,
-            Impulses = impulses.AsParallelWriter(),
+            Contacts = contacts,
+            FirstWheels = firstWheels,
             Store = store->bodies,
             Globals = globals,
             Filters = filters,
             IdOffset = idOffset,
             Dt = dt,
         }.ScheduleParallel(Wheels, dependency);
-        return new Apply
+        return new Solve
         {
-            Impulses = impulses,
+            Contacts = contacts,
             Motions = world.MotionDatas,
             Velocities = world.MotionVelocities,
-        }.Schedule(world.NumDynamicBodies, 64, gathered);
+            Dt = dt,
+        }.Schedule(gathered);
     }
 
-    private struct Impulse
+    /// <summary>A wheel that touches the ground. The traction is found after gravity and every suspension have acted.</summary>
+    private unsafe struct Contact
     {
-        internal float3 Value;
+        internal EntityWheelState* State;
+        internal int Chassis;
+        internal int Ground;
         internal float3 Point;
+        internal float3 ForcePoint;
+        internal float3 Support;
+        internal float3 Forward;
+        internal float3 Side;
+        internal float2 Grip;
+        internal float2 InverseMass;
+        internal float2 Traction;
+        internal float Radius;
+        internal float Inertia;
+        internal float PreviousAngle;
+
+        /// <summary>The spin after the motor and the brake, but before the ground acts on the wheel.</summary>
+        internal float Spin;
+
+        /// <summary>The angular impulse with which the brake can still hold a wheel that it has stopped.</summary>
+        internal float Hold;
     }
 
     [BurstCompile]
@@ -74,7 +96,8 @@ internal struct EntityWheelSolver
         [ReadOnly] internal CollisionWorld Collision;
         [ReadOnly] internal NativeArray<MotionData> Motions;
         [ReadOnly] internal NativeArray<MotionVelocity> Velocities;
-        internal NativeParallelMultiHashMap<int, Impulse>.ParallelWriter Impulses;
+        [NativeDisableParallelForRestriction] internal NativeArray<Contact> Contacts;
+        [ReadOnly] internal NativeArray<int> FirstWheels;
         [NativeDisableUnsafePtrRestriction] internal BodyData* Store;
         [NativeDisableUnsafePtrRestriction] internal StoreGlobals* Globals;
         internal ModelColliderFilters Filters;
@@ -86,6 +109,8 @@ internal struct EntityWheelSolver
             NativeArray<EntityWheel> inputs = chunk.GetNativeArray(ref Inputs);
             NativeArray<EntityWheelState> outputs = chunk.GetNativeArray(ref Outputs);
             NativeArray<Entity> entities = chunk.GetNativeArray(Entities);
+            var states = (EntityWheelState*)outputs.GetUnsafePtr();
+            int next = FirstWheels[index];
             var indices = new ChunkEntityEnumerator(useMask, mask, chunk.Count);
             while (indices.NextEntityIndex(out int wheel))
             {
@@ -95,12 +120,16 @@ internal struct EntityWheelSolver
                 if (Mounts.IsCreated && Mounts.TryGetValue(entity, out EntityWheelMount placement))
                     mount = placement;
 
-                outputs[wheel] = Sample(in input, in mount, outputs[wheel]);
+                states[wheel] = Sample(in input, in mount, states[wheel], out Contact contact);
+                contact.State = states + wheel;
+                Contacts[next++] = contact;
             }
         }
 
-        private EntityWheelState Sample(in EntityWheel wheel, in EntityWheelMount mount, EntityWheelState previous)
+        private EntityWheelState Sample(in EntityWheel wheel, in EntityWheelMount mount, EntityWheelState previous,
+            out Contact contact)
         {
+            contact = default;
             var result = new EntityWheelState { Jounce = -wheel.Droop, SteerAngle = wheel.SteerAngle };
             float motorTorque = wheel.MotorTorque;
             float brakeTorque = wheel.BrakeTorque;
@@ -123,7 +152,9 @@ internal struct EntityWheelSolver
 
             float inertia = math.max(wheel.Inertia, 1e-5f);
             float spin = previous.Spin + (motorTorque - wheel.Damping * previous.Spin) * Dt / inertia;
-            spin = math.sign(spin) * math.max(math.abs(spin) - math.abs(brakeTorque) * Dt / inertia, 0f);
+            float brake = math.abs(brakeTorque) * Dt;
+            float hold = math.max(brake - math.abs(spin) * inertia, 0f);
+            spin = math.sign(spin) * math.max(math.abs(spin) - brake / inertia, 0f);
             result.Spin = spin;
             result.Angle = math.fmod(previous.Angle + spin * Dt, 2f * math.PI);
 
@@ -179,30 +210,25 @@ internal struct EntityWheelSolver
                 + wheel.Damper * speed, 0f);
             float normalImpulse = load * Dt;
             int ground = hit.RigidBodyIndex;
-            float longitudinalMass = EffectiveInverseMass(chassis, hit.Position, forward)
-                + EffectiveInverseMass(ground, hit.Position, forward) + wheel.Radius * wheel.Radius / inertia;
-            float lateralMass = EffectiveInverseMass(chassis, hit.Position, side)
-                + EffectiveInverseMass(ground, hit.Position, side);
-            float2 grip = normalImpulse * math.max(new float2(wheel.LongitudinalGrip, wheel.LateralGrip), 0f);
-            float2 slipImpulse = new float2(roll - along, -across)
-                / math.max(new float2(longitudinalMass, lateralMass), 1e-5f);
-            float2 normalized = math.select(float2.zero, slipImpulse / math.max(grip, 1e-5f), grip > 0f);
-            float2 friction = grip * normalized * math.rsqrt(math.max(1f, math.lengthsq(normalized)));
-            float3 traction = forward * friction.x + side * friction.y;
-            float3 support = normal * normalImpulse;
-            if (Velocities[chassis].InverseMass > 0f)
+            contact = new Contact
             {
-                Impulses.Add(chassis, new Impulse
-                {
-                    Value = support,
-                    Point = math.transform(body.WorldFromBody, wheel.ForcePoint),
-                });
-                if (math.any(traction != float3.zero))
-                    Impulses.Add(chassis, new Impulse { Value = traction, Point = hit.Position });
-            }
-
-            if (ground < Velocities.Length && Velocities[ground].InverseMass > 0f)
-                Impulses.Add(ground, new Impulse { Value = -support - traction, Point = hit.Position });
+                Chassis = chassis,
+                Ground = ground,
+                Point = hit.Position,
+                ForcePoint = math.transform(body.WorldFromBody, wheel.ForcePoint),
+                Support = normal * normalImpulse,
+                Forward = forward,
+                Side = side,
+                Grip = normalImpulse * math.max(new float2(wheel.LongitudinalGrip, wheel.LateralGrip), 0f),
+                InverseMass = new float2(
+                    EffectiveInverseMass(chassis, hit.Position, forward) + EffectiveInverseMass(ground, hit.Position, forward),
+                    EffectiveInverseMass(chassis, hit.Position, side) + EffectiveInverseMass(ground, hit.Position, side)),
+                Radius = wheel.Radius,
+                Inertia = inertia,
+                PreviousAngle = previous.Angle,
+                Spin = spin,
+                Hold = hold,
+            };
 
             result.Grounded = true;
             result.Point = hit.Position;
@@ -211,8 +237,6 @@ internal struct EntityWheelSolver
             result.Sideways = side;
             result.Load = load;
             result.Jounce = jounce;
-            result.Spin -= friction.x * wheel.Radius / inertia;
-            result.Angle = math.fmod(previous.Angle + result.Spin * Dt, 2f * math.PI);
             result.ForwardSlip = (roll - along) / math.max(math.abs(along), math.abs(roll) + 0.1f);
             result.SidewaysSlip = math.atan(across / (math.abs(along) + 1f));
             result.LocalVelocity = new float2(across, along);
@@ -242,15 +266,8 @@ internal struct EntityWheelSolver
                 state.NativeCollider = *(ulong*)((byte*)data + IdOffset);
         }
 
-        private float3 VelocityAt(int index, float3 point)
-        {
-            if (index >= Velocities.Length)
-                return float3.zero;
-
-            RigidTransform pose = Motions[index].WorldFromMotion;
-            MotionVelocity velocity = Velocities[index];
-            return velocity.LinearVelocity + math.cross(math.rotate(pose.rot, velocity.AngularVelocity), point - pose.pos);
-        }
+        private float3 VelocityAt(int index, float3 point) =>
+            index < Velocities.Length ? PointVelocity(Motions[index], Velocities[index], point) : float3.zero;
 
         private float EffectiveInverseMass(int index, float3 point, float3 direction)
         {
@@ -333,32 +350,101 @@ internal struct EntityWheelSolver
         }
     }
 
+    /// <summary>
+    /// Finds the traction of all wheels together. The wheels of one vehicle share its mass, so wheels that each stopped the
+    /// whole vehicle would push it back the other way.
+    /// </summary>
     [BurstCompile]
-    private struct Apply : IJobParallelFor
+    private unsafe struct Solve : IJob
     {
-        [ReadOnly] internal NativeParallelMultiHashMap<int, Impulse> Impulses;
+        private const int Iterations = 10;
+
+        internal NativeArray<Contact> Contacts;
         [ReadOnly] internal NativeArray<MotionData> Motions;
         internal NativeArray<MotionVelocity> Velocities;
+        internal float Dt;
 
-        public void Execute(int index)
+        public void Execute()
         {
-            if (!Impulses.TryGetFirstValue(index, out Impulse impulse, out var iterator))
+            var contacts = (Contact*)Contacts.GetUnsafePtr();
+            for (int i = 0; i < Contacts.Length; i++)
+            {
+                ref Contact contact = ref contacts[i];
+                if (!contact.State->Grounded)
+                    continue;
+
+                Push(contact.Chassis, contact.ForcePoint, contact.Support);
+                Push(contact.Ground, contact.Point, -contact.Support);
+            }
+
+            for (int iteration = 0; iteration < Iterations; iteration++)
+            {
+                for (int i = 0; i < Contacts.Length; i++)
+                {
+                    if (contacts[i].State->Grounded)
+                        Grip(ref contacts[i]);
+                }
+            }
+
+            for (int i = 0; i < Contacts.Length; i++)
+            {
+                ref Contact contact = ref contacts[i];
+                if (!contact.State->Grounded)
+                    continue;
+
+                float turned = contact.Traction.x * contact.Radius;
+                turned -= math.clamp(turned, -contact.Hold, contact.Hold);
+                contact.State->Spin = contact.Spin - turned / contact.Inertia;
+                contact.State->Angle = math.fmod(contact.PreviousAngle + contact.State->Spin * Dt, 2f * math.PI);
+            }
+        }
+
+        private void Grip(ref Contact contact)
+        {
+            float3 velocity = VelocityAt(contact.Chassis, contact.Point) - VelocityAt(contact.Ground, contact.Point);
+            float2 inverseMass = math.max(contact.InverseMass, 1e-9f);
+
+            // The slip that would be left without this wheel's own traction.
+            float2 free = new float2(math.dot(velocity, contact.Forward), math.dot(velocity, contact.Side))
+                - contact.InverseMass * contact.Traction;
+            float2 wanted = -free / inverseMass;
+            if (contact.Hold <= 0f || math.abs(wanted.x) * contact.Radius > contact.Hold)
+            {
+                // The ground turns the wheel, against what is left of the brake.
+                float held = math.sign(wanted.x) * contact.Hold / contact.Inertia;
+                wanted.x = (contact.Radius * (contact.Spin + held) - free.x)
+                    / (inverseMass.x + contact.Radius * contact.Radius / contact.Inertia);
+            }
+
+            float2 share = math.select(float2.zero, wanted / math.max(contact.Grip, 1e-9f), contact.Grip > 0f);
+            float2 traction = contact.Grip * share * math.rsqrt(math.max(1f, math.lengthsq(share)));
+            float2 change = traction - contact.Traction;
+            contact.Traction = traction;
+            float3 impulse = contact.Forward * change.x + contact.Side * change.y;
+            Push(contact.Chassis, contact.Point, impulse);
+            Push(contact.Ground, contact.Point, -impulse);
+        }
+
+        private float3 VelocityAt(int index, float3 point) =>
+            index < Velocities.Length ? PointVelocity(Motions[index], Velocities[index], point) : float3.zero;
+
+        private void Push(int index, float3 point, float3 impulse)
+        {
+            if (index >= Velocities.Length)
                 return;
 
             RigidTransform pose = Motions[index].WorldFromMotion;
-            double3 linear = default;
-            double3 angular = default;
-            do
-            {
-                linear += (double3)impulse.Value;
-                angular += (double3)math.cross(impulse.Point - pose.pos, impulse.Value);
-            }
-            while (Impulses.TryGetNextValue(out impulse, ref iterator));
-
             MotionVelocity velocity = Velocities[index];
-            velocity.LinearVelocity += (float3)linear * velocity.InverseMass;
-            velocity.AngularVelocity += math.rotate(math.conjugate(pose.rot), (float3)angular) * velocity.InverseInertia;
+            velocity.LinearVelocity += impulse * velocity.InverseMass;
+            velocity.AngularVelocity += math.rotate(math.conjugate(pose.rot), math.cross(point - pose.pos, impulse))
+                * velocity.InverseInertia;
             Velocities[index] = velocity;
         }
+    }
+
+    private static float3 PointVelocity(in MotionData motion, in MotionVelocity velocity, float3 point)
+    {
+        RigidTransform pose = motion.WorldFromMotion;
+        return velocity.LinearVelocity + math.cross(math.rotate(pose.rot, velocity.AngularVelocity), point - pose.pos);
     }
 }
