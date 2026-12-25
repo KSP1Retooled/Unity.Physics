@@ -4,7 +4,18 @@ uid: changelog
 
 # Changelog
 
-## Unreleased
+## 0.1.9
+### Added
+- The macOS plugin is a universal binary, with arm64 code for Apple silicon and x86_64 code for Intel.
+- Games can create bodies and joints as entities in the default world. The solver handles them together with native
+  bodies, so the two kinds can touch and wake each other.
+- Jobs can queue forces and torques on a body entity through `BodyForces`.
+- Entity bodies report their contacts and broken joints. Through `BodyPhysicsControl`, a game can turn off a body's
+  collisions or limit how fast it spins.
+- Games can query entity colliders between steps with `EntityColliderQueries`.
+- Entity bodies can have wheels (`EntityWheel`), servos (`EntityJointDrive`) and colliders baked from models
+  (`ModelColliderBinding`).
+
 ### Fixed
 - Kerbals can turn in place on EVA. A contact that touches at one point no longer resists spin about its normal, as in
   PhysX. Before, it resisted that spin with all of its friction, so a kerbal that stood on the ground or on a hull could
