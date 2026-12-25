@@ -254,6 +254,63 @@ public sealed class HybridEntityPhysicsTests : PhysicsScene
         }
     }
 
+    [Test]
+    public void ANativeBodySleepsUnderARestingEntityBody()
+    {
+        Ground();
+        UnityEngine.Rigidbody native = DynamicBox(new UnityEngine.Vector3(0f, 0.5f, 0f));
+        using var box = BoxCollider.Create(new BoxGeometry { Orientation = quaternion.identity, Size = new float3(1f) });
+        Entity body = CreateBody(new float3(0f, 1.5f, 0f));
+        try
+        {
+            Manager.AddComponentData(body, new PhysicsCollider { Value = box });
+            Manager.SetComponentData(body, PhysicsMass.CreateDynamic(box.Value.MassProperties, 1f));
+            Manager.SetComponentData(body, new PhysicsGravityFactor { Value = 1f });
+            Simulate(100);
+
+            for (int i = 0; i < 50; i++)
+            {
+                Simulate();
+                Assert.That(native.IsSleeping(), Is.True, $"step {i}");
+            }
+
+            Assert.That(Manager.GetComponentData<LocalTransform>(body).Position.y, Is.EqualTo(1.5f).Within(0.02f));
+
+            Manager.SetComponentData(body, new PhysicsVelocity { Linear = new float3(2f, 0f, 0f) });
+            Simulate();
+            Assert.That(native.IsSleeping(), Is.False);
+        }
+        finally
+        {
+            Manager.DestroyEntity(body);
+            Simulate();
+        }
+    }
+
+    [Test]
+    public void AnEntityBodyDoesNotPushASleepingKinematicBody()
+    {
+        UnityEngine.Rigidbody native = WeightlessBox(new UnityEngine.Vector3(31f, 0f, 0f));
+        native.isKinematic = true;
+        native.Sleep();
+        Assert.That(native.IsSleeping(), Is.True);
+        using var box = BoxCollider.Create(new BoxGeometry { Orientation = quaternion.identity, Size = new float3(1f) });
+        Entity body = CreateBody(new float3(30f, 0f, 0f));
+        try
+        {
+            Manager.AddComponentData(body, new PhysicsCollider { Value = box });
+            Manager.SetComponentData(body, new PhysicsVelocity { Linear = new float3(1f, 0f, 0f) });
+            Simulate();
+
+            Assert.That(Manager.GetComponentData<PhysicsVelocity>(body).Linear.x, Is.LessThan(0.05f));
+        }
+        finally
+        {
+            Manager.DestroyEntity(body);
+            Simulate();
+        }
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public void AnEntityBodyWakesASleepingNativeBody(bool throughJoint)
@@ -664,6 +721,43 @@ public sealed class HybridEntityPhysicsTests : PhysicsScene
             Manager.DestroyEntity(link);
             Manager.DestroyEntity(a);
             Manager.DestroyEntity(b);
+            Simulate();
+        }
+    }
+
+    [Test]
+    public void AContactReportsTheVelocityOfTheTipThatHits()
+    {
+        Ground();
+        using var beam = BoxCollider.Create(new BoxGeometry
+        {
+            Orientation = quaternion.identity, Size = new float3(4f, 1f, 1f),
+        });
+        const float tilt = 0.3f;
+        var center = new float3(0f, 2f * math.sin(tilt) + 0.5f * math.cos(tilt), 0f);
+        var spin = new float3(0f, 0f, 2f);
+        Entity body = CreateBody(center);
+        try
+        {
+            using var commands = new EntityCommandBuffer(Allocator.Temp);
+            BodyContactEvents.Enable(commands, body);
+            commands.AddComponent(body, new PhysicsCollider { Value = beam });
+            commands.Playback(Manager);
+            Manager.SetComponentData(body, LocalTransform.FromPositionRotation(center, quaternion.RotateZ(tilt)));
+            Manager.SetComponentData(body, new PhysicsVelocity { Angular = spin });
+
+            Simulate();
+
+            DynamicBuffer<BodyContactEvent> events = Manager.GetBuffer<BodyContactEvent>(body);
+            Assert.That(events.Length, Is.EqualTo(1));
+            float3 expected = math.cross(spin, events[0].Position - center);
+            Assert.That(expected.y, Is.LessThan(-3f));
+            Assert.That(math.distance(events[0].RelativeVelocity, expected), Is.LessThan(0.02f),
+                $"expected {expected}, got {events[0].RelativeVelocity}");
+        }
+        finally
+        {
+            Manager.DestroyEntity(body);
             Simulate();
         }
     }

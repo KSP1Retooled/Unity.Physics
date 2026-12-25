@@ -24,7 +24,13 @@ public struct BodyContactEvent : IBufferElementData
     public ColliderKey OtherCollider;
     public float3 Position;
     public float3 Normal;
+
+    /// <summary>
+    /// The velocity of this body relative to the other one, at <see cref="Position"/> and before the collision.
+    /// It has the opposite sign of <see cref="UnityEngine.Collision.relativeVelocity"/>.
+    /// </summary>
     public float3 RelativeVelocity;
+
     public float Impulse;
     public bool IsTrigger;
     public BodyContactPhase Phase;
