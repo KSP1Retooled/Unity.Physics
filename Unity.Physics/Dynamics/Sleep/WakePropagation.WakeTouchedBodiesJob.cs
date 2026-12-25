@@ -93,7 +93,8 @@ namespace Unity.Physics.Dynamics.Sleep
             }
 
             // Whatever holds a resting body up acts either in the solver, or before it as an entity wheel does.
-            float3 withoutGravity = motion.LinearVelocity - gravityStep * motion.GravityFactor;
+            // The motion no longer has its gravity factor here. A body with another factor than one counts as moving.
+            float3 withoutGravity = motion.LinearVelocity - gravityStep;
             float linear = math.min(math.lengthsq(motion.LinearVelocity), math.lengthsq(withoutGravity));
             float3 inertia = math.select(float3.zero, 1.0f / motion.InverseInertia, motion.InverseInertia > 0.0f);
             float angular = math.dot(motion.AngularVelocity * motion.AngularVelocity, inertia) * motion.InverseMass;
