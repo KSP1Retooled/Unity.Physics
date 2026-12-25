@@ -291,9 +291,9 @@ public sealed class HybridEntityPhysicsTests : PhysicsScene
     public void AnEntityBodyDoesNotPushASleepingKinematicBody()
     {
         UnityEngine.Rigidbody native = WeightlessBox(new UnityEngine.Vector3(31f, 0f, 0f));
-        native.isKinematic = true;
         native.Sleep();
         Assert.That(native.IsSleeping(), Is.True);
+        native.isKinematic = true;
         using var box = BoxCollider.Create(new BoxGeometry { Orientation = quaternion.identity, Size = new float3(1f) });
         Entity body = CreateBody(new float3(30f, 0f, 0f));
         try
@@ -463,6 +463,10 @@ public sealed class HybridEntityPhysicsTests : PhysicsScene
     {
         Ground();
         UnityEngine.Rigidbody native = DynamicBox(new UnityEngine.Vector3(0f, 0.5f, 5f));
+        native.GetComponent<UnityEngine.BoxCollider>().material = new UnityEngine.PhysicsMaterial
+        {
+            dynamicFriction = 0.6f, staticFriction = 0.6f,
+        };
         using var box = BoxCollider.Create(new BoxGeometry { Orientation = quaternion.identity, Size = new float3(1f) },
             CollisionFilter.Default, new Material { Friction = 0.6f });
         Entity body = CreateBody(new float3(0f, 0.5f, 0f));
