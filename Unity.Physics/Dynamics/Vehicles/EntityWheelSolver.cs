@@ -31,7 +31,7 @@ internal struct EntityWheelSolver
         if (count == 0 || dt <= 0f)
             return dependency;
 
-        var contacts = new NativeArray<Contact>(count, Allocator.ToAllocator);
+        var contacts = CollectionHelper.CreateNativeArray<Contact>(count, Allocator);
         NativeArray<int> firstWheels = Wheels.CalculateBaseEntityIndexArrayAsync(Allocator, dependency, out dependency);
         JobHandle gathered = new Gather
         {
