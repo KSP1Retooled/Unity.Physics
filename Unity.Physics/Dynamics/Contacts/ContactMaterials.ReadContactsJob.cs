@@ -40,8 +40,8 @@ namespace Unity.Physics.Dynamics.Contacts
             // diagonals are 0.021 m and 0.028 m. Points separated by at most this threshold share an anchor.
             private const float FrictionOffsetThreshold = 0.025f;
 
-            // A manifold can list points that do not touch, such as the far end of a standing capsule. Points at most
-            // this much farther away, in metres, than the closest one count as touching.
+            // A manifold can list points that do not touch, such as the far end of a standing capsule. Points that overlap
+            // count as touching, and so do points at most this much farther away, in metres, than the closest one.
             private const float TouchingRange = 0.02f;
 
             /// <summary>
@@ -414,7 +414,10 @@ namespace Unity.Physics.Dynamics.Contacts
 
                 MaterialData* a = record.ShapeA->material;
                 MaterialData* b = record.ShapeB->material;
-                float anchors = FrictionAnchors(ref record, ref points);
+
+                // PhysX gives a patch that touches at one point one friction anchor, and a wider patch two.
+                bool onePoint = TouchesAtOnePoint(ref record, ref points, header.RejectedPoints);
+                float anchors = onePoint ? 1.0f : 2.0f;
                 float dynamicFriction = Combine(a->dynamicFriction, b->dynamicFriction, a->frictionCombine, b->frictionCombine);
                 float staticFriction = Combine(a->staticFriction, b->staticFriction, a->frictionCombine, b->frictionCombine);
 
@@ -435,7 +438,7 @@ namespace Unity.Physics.Dynamics.Contacts
                 }
 
                 header.MaxNormalImpulse = CrashImpulseLimit(ref record, center);
-                header.FreeTwist = TouchesAtOnePoint(ref record, ref points, header.RejectedPoints);
+                header.FreeTwist = onePoint;
             }
 
             /// <summary>
@@ -488,25 +491,8 @@ namespace Unity.Physics.Dynamics.Contacts
             }
 
             /// <summary>
-            /// Scale friction for PhysX's two anchors, using the first and farthest patch points.
-            /// A single-point contact, such as a sphere, has one anchor.
-            /// </summary>
-            private static float FrictionAnchors(ref ManifoldRecord record, ref UnsafeList<ManifoldPoint> points)
-            {
-                float3 first = points[record.FirstPoint].Position;
-                float farthest = 0.0f;
-                for (int i = 1; i < record.PointCount; i++)
-                {
-                    farthest = math.max(farthest, math.distancesq(first, points[record.FirstPoint + i].Position));
-                }
-
-                return farthest > FrictionOffsetThreshold * FrictionOffsetThreshold ? 2.0f : 1.0f;
-            }
-
-            /// <summary>
-            /// Test whether the points that touch are too close together to resist spin about the normal. PhysX has no
-            /// friction about the normal of a patch with one anchor, so a character that stands on a capsule can turn in
-            /// place.
+            /// Test whether the points that touch are close enough together to share one friction anchor. PhysX has no
+            /// friction about the normal of such a patch, so a character that stands on a capsule can turn in place.
             /// </summary>
             private static bool TouchesAtOnePoint(ref ManifoldRecord record, ref UnsafeList<ManifoldPoint> points, uint rejected)
             {
@@ -519,11 +505,12 @@ namespace Unity.Physics.Dynamics.Contacts
                     }
                 }
 
+                float touching = math.max(closest, 0.0f) + TouchingRange;
                 int first = -1;
                 for (int i = 0; i < record.PointCount; i++)
                 {
                     ManifoldPoint point = points[record.FirstPoint + i];
-                    if ((rejected & (1u << i)) != 0 || point.Distance > closest + TouchingRange)
+                    if ((rejected & (1u << i)) != 0 || point.Distance > touching)
                     {
                         continue;
                     }

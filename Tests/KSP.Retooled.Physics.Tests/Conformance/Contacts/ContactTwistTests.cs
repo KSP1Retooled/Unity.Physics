@@ -17,6 +17,7 @@ namespace KSP.Retooled.Physics.Tests.Conformance.Contacts
         {
             Ground,
             Hull,
+            JointedHull,
             Mesh,
             SlopedMesh,
         }
@@ -53,9 +54,10 @@ namespace KSP.Retooled.Physics.Tests.Conformance.Contacts
         }
 
         [Test]
-        public void ACapsuleKeepsItsFrictionAgainstSliding()
+        public void ACapsuleKeepsItsFrictionAgainstSliding(
+            [Values(Surface.Ground, Surface.Hull, Surface.JointedHull)] Surface surface)
         {
-            Rigidbody body = StandingCapsule(Surface.Ground);
+            Rigidbody body = StandingCapsule(surface);
             float start = body.position.x;
 
             body.linearVelocity = new Vector3(2.0f, 0.0f, 0.0f);
@@ -84,6 +86,20 @@ namespace KSP.Retooled.Physics.Tests.Conformance.Contacts
             Assert.That(SpinAfterOneSecond(DynamicBox(new Vector3(0.0f, 0.5f, 0.0f))), Is.EqualTo(0.0f).Within(0.01f));
         }
 
+        [Test]
+        public void ATiltedBoxThatOverlapsTheGroundResistsSpin()
+        {
+            Ground();
+            Rigidbody body = DynamicBox(new Vector3(0.0f, 0.42f, 0.0f));
+            body.transform.rotation = Quaternion.Euler(3.0f, 0.0f, 3.0f);
+            body.angularDamping = 0.0f;
+            body.angularVelocity = 4.0f * Vector3.up;
+
+            Simulate();
+
+            Assert.That(body.angularVelocity.y, Is.LessThan(3.9f), "spin in rad/s after one step");
+        }
+
         /// <summary>The spin in rad/s that is left one second after the settled body is spun at 4 rad/s.</summary>
         private static float SpinAfterOneSecond(Rigidbody body)
         {
@@ -105,7 +121,13 @@ namespace KSP.Retooled.Physics.Tests.Conformance.Contacts
                     break;
                 case Surface.Hull:
                     Ground();
-                    DynamicBox(new Vector3(0.0f, 0.5f, 0.0f), 1000.0f).transform.localScale = new Vector3(4.0f, 1.0f, 4.0f);
+                    HullBox(0.0f);
+                    top = 1.0f;
+                    break;
+                case Surface.JointedHull:
+                    // The backend solves the contacts of jointed bodies with a different solver.
+                    Ground();
+                    HullBox(0.0f).gameObject.AddComponent<FixedJoint>().connectedBody = HullBox(4.0f);
                     top = 1.0f;
                     break;
                 case Surface.Mesh:
@@ -126,6 +148,13 @@ namespace KSP.Retooled.Physics.Tests.Conformance.Contacts
             body.constraints = RigidbodyConstraints.FreezeRotationX | RigidbodyConstraints.FreezeRotationZ;
             Simulate(25);
             return body;
+        }
+
+        private Rigidbody HullBox(float x)
+        {
+            Rigidbody box = DynamicBox(new Vector3(x, 0.5f, 0.0f), 1000.0f);
+            box.transform.localScale = new Vector3(4.0f, 1.0f, 4.0f);
+            return box;
         }
 
         /// <summary>A grid of triangles with 0.5 m cells, tilted about the x axis.</summary>
