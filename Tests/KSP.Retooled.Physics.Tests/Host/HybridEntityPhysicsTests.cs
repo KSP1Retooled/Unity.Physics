@@ -630,6 +630,43 @@ public sealed class HybridEntityPhysicsTests : PhysicsScene
         }
     }
 
+    [Test]
+    public void AContactReportsTheVelocityOfTheTipThatHits()
+    {
+        Ground();
+        using var beam = BoxCollider.Create(new BoxGeometry
+        {
+            Orientation = quaternion.identity, Size = new float3(4f, 1f, 1f),
+        });
+        const float tilt = 0.3f;
+        var center = new float3(0f, 2f * math.sin(tilt) + 0.5f * math.cos(tilt), 0f);
+        var spin = new float3(0f, 0f, 2f);
+        Entity body = CreateBody(center);
+        try
+        {
+            using var commands = new EntityCommandBuffer(Allocator.Temp);
+            BodyContactEvents.Enable(commands, body);
+            commands.AddComponent(body, new PhysicsCollider { Value = beam });
+            commands.Playback(Manager);
+            Manager.SetComponentData(body, LocalTransform.FromPositionRotation(center, quaternion.RotateZ(tilt)));
+            Manager.SetComponentData(body, new PhysicsVelocity { Angular = spin });
+
+            Simulate();
+
+            DynamicBuffer<BodyContactEvent> events = Manager.GetBuffer<BodyContactEvent>(body);
+            Assert.That(events.Length, Is.EqualTo(1));
+            float3 expected = math.cross(spin, events[0].Position - center);
+            Assert.That(expected.y, Is.LessThan(-3f));
+            Assert.That(math.distance(events[0].RelativeVelocity, expected), Is.LessThan(0.02f),
+                $"expected {expected}, got {events[0].RelativeVelocity}");
+        }
+        finally
+        {
+            Manager.DestroyEntity(body);
+            Simulate();
+        }
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public void ContactPhasesIdentifyTheNativeCollider(bool trigger)

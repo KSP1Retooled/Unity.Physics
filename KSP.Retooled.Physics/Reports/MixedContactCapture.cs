@@ -56,7 +56,7 @@ namespace KSP.Retooled.Physics.Reports
         internal EntityTypeHandle Entities;
         internal NativeStream Notifications;
 
-        internal void Schedule(ref Simulation simulation, NativeArray<RigidBody> bodies, BodyData* store,
+        internal void Schedule(ref Simulation simulation, PhysicsWorld world, BodyData* store,
             uint idOffset, bool mixed, JobHandle dependency, ref JobHandle pending)
         {
             JobHandle collected = dependency;
@@ -66,7 +66,9 @@ namespace KSP.Retooled.Physics.Reports
                 singleton.InitializeFromSimulation(ref simulation);
                 var capture = new Capture
                 {
-                    Bodies = bodies,
+                    Bodies = world.Bodies,
+                    Motions = world.MotionDatas,
+                    Velocities = world.MotionVelocities,
                     Store = store,
                     IdOffset = idOffset,
                     Inboxes = Inboxes,
@@ -92,6 +94,8 @@ namespace KSP.Retooled.Physics.Reports
         private struct Capture : ICollisionEventsJob, ITriggerEventsJob
         {
             [ReadOnly] internal NativeArray<RigidBody> Bodies;
+            [ReadOnly] internal NativeArray<MotionData> Motions;
+            [ReadOnly] internal NativeArray<MotionVelocity> Velocities;
             [NativeDisableUnsafePtrRestriction] internal BodyData* Store;
             internal uint IdOffset;
             [NativeDisableParallelForRestriction] internal ComponentLookup<ContactInbox> Inboxes;
@@ -119,9 +123,22 @@ namespace KSP.Retooled.Physics.Reports
                     Position = point,
                     Normal = collision.Normal,
                     Impulse = data.SolverImpulse,
-                    RelativeVelocity = collision.InputVelocityA.Linear - collision.InputVelocityB.Linear,
+                    RelativeVelocity = PointVelocity(collision.BodyIndexA, collision.InputVelocityA, point, collision.TimeStep)
+                        - PointVelocity(collision.BodyIndexB, collision.InputVelocityB, point, collision.TimeStep),
                 };
                 SendBoth(a, b, collision.ColliderKeyA, collision.ColliderKeyB, contact);
+            }
+
+            /// <summary>The velocity of a body at a contact, before the solver changed it.</summary>
+            private float3 PointVelocity(int body, in Velocity before, float3 point, float step)
+            {
+                if (body >= Motions.Length)
+                    return float3.zero;
+
+                // The contact was found before the step moved the body, so take that movement back.
+                RigidTransform pose = Motions[body].WorldFromMotion;
+                Integrator.Integrate(ref pose, Velocities[body], -step);
+                return before.Linear + math.cross(math.rotate(pose.rot, before.Angular), point - pose.pos);
             }
 
             public void Execute(TriggerEvent trigger)
