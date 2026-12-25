@@ -166,6 +166,9 @@ namespace KSP.Retooled.Physics.Host
                     return StoreConstants.QueryWorldBuilt;
                 }
 
+                // The build replaces colliders that ECS queries in the mixed world may still read. Only a build with
+                // safety checks can detect such a job, so finish the ones that Entities knows about.
+                BodyEntities.CompleteWorldReaders();
                 if (!state->CanBuildNativeQueries())
                 {
                     return StoreConstants.QueryWorldDeferred;

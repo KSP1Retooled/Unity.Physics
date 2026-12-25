@@ -97,6 +97,9 @@ namespace Unity.Physics.Dynamics.Contacts
             public NativeHashMap<PersistentManifoldKey, float> LastImpulses;
 
             public float DeltaTime;
+
+            /// <summary>The velocity that gravity adds in this step.</summary>
+            public float3 GravityStep;
             public float BounceThreshold;
 
             public void Execute(int bucket)
@@ -246,7 +249,7 @@ namespace Unity.Physics.Dynamics.Contacts
                     return -1;
                 }
 
-                if (WakePropagation.EntityMoves(Motions[entity]))
+                if (WakePropagation.EntityMoves(in Motions[entity], GravityStep, body.sleep->Threshold))
                 {
                     return native;
                 }

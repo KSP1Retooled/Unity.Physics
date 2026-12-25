@@ -35,8 +35,12 @@ namespace Unity.Physics.Dynamics.Sleep
 
                 BodyData* body = Bodies + DynamicIndices[index];
                 BodyKinematics.Wake(body);
-                Motions[index].InverseMass = body->mass->InverseMass;
-                Motions[index].InverseInertia = body->mass->InverseInertia;
+                if ((body->flags & BodyFlags.Kinematic) == 0)
+                {
+                    Motions[index].InverseMass = body->mass->InverseMass;
+                    Motions[index].InverseInertia = body->mass->InverseInertia;
+                }
+
                 Interlocked.Exchange(ref Requests[0], 1);
             }
         }
@@ -50,6 +54,7 @@ namespace Unity.Physics.Dynamics.Sleep
             [NativeDisableUnsafePtrRestriction] public BodyData* Bodies;
             [ReadOnly] public NativeArray<int> NativeDynamics;
             public int DynamicCount;
+            public float3 GravityStep;
 
             public void Execute(int index)
             {
@@ -66,15 +71,36 @@ namespace Unity.Physics.Dynamics.Sleep
                 if (native >= NativeDynamics.Length || entity < NativeDynamics.Length || entity >= DynamicCount)
                     return;
 
-                if ((Bodies[NativeDynamics[native]].flags & BodyFlags.Sleeping) != 0 && EntityMoves(Motions[entity]))
+                ref BodyData body = ref Bodies[NativeDynamics[native]];
+                if ((body.flags & BodyFlags.Sleeping) != 0
+                    && EntityMoves(in Motions[entity], GravityStep, body.sleep->Threshold))
                     Interlocked.Exchange(ref Requests[native + 1], 1);
             }
         }
 
-        internal static bool EntityMoves(in MotionVelocity motion)
+        /// <summary>
+        /// Whether an entity body moves enough to wake a sleeping native body. An entity body never sleeps, so one that
+        /// only rests on the native body must not keep it awake.
+        /// </summary>
+        /// <param name="motion">The motion of the entity body, which already includes this step's gravity.</param>
+        /// <param name="gravityStep">The velocity that gravity adds in this step.</param>
+        /// <param name="sleepThreshold">The energy per mass below which the native body may fall asleep.</param>
+        internal static bool EntityMoves(in MotionVelocity motion, float3 gravityStep, float sleepThreshold)
         {
-            return motion.InverseMass > 0.0f || math.any(motion.LinearVelocity != float3.zero)
-                || math.any(motion.AngularVelocity != float3.zero);
+            if (motion.InverseMass <= 0.0f)
+            {
+                return math.any(motion.LinearVelocity != float3.zero) || math.any(motion.AngularVelocity != float3.zero);
+            }
+
+            // Whatever holds a resting body up acts either in the solver, or before it as an entity wheel does.
+            float3 withoutGravity = motion.LinearVelocity - gravityStep * motion.GravityFactor;
+            float linear = math.min(math.lengthsq(motion.LinearVelocity), math.lengthsq(withoutGravity));
+            float3 inertia = math.select(float3.zero, 1.0f / motion.InverseInertia, motion.InverseInertia > 0.0f);
+            float angular = math.dot(motion.AngularVelocity * motion.AngularVelocity, inertia) * motion.InverseMass;
+
+            // A steady push adds only a little velocity in one step, so use a tenth of the speed that lets a body sleep.
+            const float restingEnergy = 0.01f;
+            return 0.5f * (linear + angular) > restingEnergy * sleepThreshold;
         }
 
         /// <summary>

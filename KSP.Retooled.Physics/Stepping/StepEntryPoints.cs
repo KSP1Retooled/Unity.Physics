@@ -181,11 +181,12 @@ namespace KSP.Retooled.Physics.Stepping
                     JobHandle captureInputs = systems;
                     if (state->HasEntityBodies)
                     {
-                        captureInputs = JobHandle.CombineDependencies(systems, simulation.FinalSimulationJobHandle,
+                        captureInputs = JobHandle.CombineDependencies(captureInputs, writtenBack);
+                        captureInputs = JobHandle.CombineDependencies(captureInputs, simulation.FinalSimulationJobHandle,
                             state->PendingRefit);
                     }
 
-                    export.Contacts.Schedule(ref simulation, state->World.Bodies, state->Store->bodies,
+                    export.Contacts.Schedule(ref simulation, state->World, state->Store->bodies,
                         state->Globals->engineObjectIdOffset, state->HasEntityBodies,
                         captureInputs, ref pending);
                 }

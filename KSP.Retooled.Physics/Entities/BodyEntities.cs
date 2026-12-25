@@ -271,6 +271,16 @@ namespace KSP.Retooled.Physics.Entities
             Resolve(hot);
         }
 
+        /// <summary>Completes the jobs that read or write the physics world singleton.</summary>
+        internal static void CompleteWorldReaders()
+        {
+            ref Binding binding = ref Current.Data;
+            if (binding.Bound)
+            {
+                binding.Manager.CompleteDependencyBeforeRW<PhysicsWorldSingleton>();
+            }
+        }
+
         /// <summary>
         /// Refresh row pointers before scheduling jobs. The step blocks the main thread until those jobs
         /// finish.
