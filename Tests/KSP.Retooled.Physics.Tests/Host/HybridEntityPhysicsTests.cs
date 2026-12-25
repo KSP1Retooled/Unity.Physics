@@ -306,6 +306,39 @@ public sealed class HybridEntityPhysicsTests : PhysicsScene
         }
     }
 
+    [Test]
+    public void AnEntityBoxSlidesAsFarAsANativeBox()
+    {
+        Ground();
+        UnityEngine.Rigidbody native = DynamicBox(new UnityEngine.Vector3(0f, 0.5f, 5f));
+        using var box = BoxCollider.Create(new BoxGeometry { Orientation = quaternion.identity, Size = new float3(1f) },
+            CollisionFilter.Default, new Material { Friction = 0.6f });
+        Entity body = CreateBody(new float3(0f, 0.5f, 0f));
+        try
+        {
+            Manager.AddComponentData(body, new PhysicsCollider { Value = box });
+            Manager.SetComponentData(body, PhysicsMass.CreateDynamic(box.Value.MassProperties, 1f));
+            Manager.SetComponentData(body, new PhysicsGravityFactor { Value = 1f });
+            Simulate(25);
+            float nativeStart = native.position.x;
+            float entityStart = Manager.GetComponentData<LocalTransform>(body).Position.x;
+            native.linearVelocity = new UnityEngine.Vector3(3f, 0f, 0f);
+            Manager.SetComponentData(body, new PhysicsVelocity { Linear = new float3(3f, 0f, 0f) });
+
+            Simulate(100);
+
+            float nativeDistance = native.position.x - nativeStart;
+            Assert.That(nativeDistance, Is.GreaterThan(0.1f));
+            Assert.That(Manager.GetComponentData<LocalTransform>(body).Position.x - entityStart,
+                Is.EqualTo(nativeDistance).Within(0.1f * nativeDistance));
+        }
+        finally
+        {
+            Manager.DestroyEntity(body);
+            Simulate();
+        }
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public void ANativeWheelStandsOnAnEntityBody(bool movingPlatform)
