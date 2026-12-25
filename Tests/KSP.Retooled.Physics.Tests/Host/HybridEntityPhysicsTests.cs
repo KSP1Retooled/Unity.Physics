@@ -266,6 +266,104 @@ public sealed class HybridEntityPhysicsTests : PhysicsScene
         }
     }
 
+    [TestCase(0f)]
+    [TestCase(90f)]
+    public void ABrakedEntityVehicleHoldsStillOnASlope(float headingDegrees)
+    {
+        float3 drift = DriveOnSlope(10f, headingDegrees, float3.zero, 100, out float3 velocity);
+
+        Assert.That(math.length(drift), Is.LessThan(0.01f), $"moved {drift} m in 2 s, velocity {velocity}");
+    }
+
+    [Test]
+    public void EntityWheelsStopASidewaysSlideWithoutReversingIt()
+    {
+        DriveOnSlope(0f, 0f, new float3(0.05f, 0f, 0f), 1, out float3 velocity);
+
+        Assert.That(velocity.x, Is.InRange(-0.005f, 0.025f), "sideways speed in m/s, one step after 0.05 m/s");
+    }
+
+    /// <summary>
+    /// Lets a braked vehicle with four wheels settle on a slope, adds a velocity, and returns how far it then moves.
+    /// </summary>
+    private float3 DriveOnSlope(float slopeDegrees, float headingDegrees, float3 push, int steps, out float3 velocity)
+    {
+        quaternion slope = quaternion.RotateX(math.radians(slopeDegrees));
+        float3 normal = math.rotate(slope, math.up());
+        quaternion pose = math.mul(slope, quaternion.RotateY(math.radians(headingDegrees)));
+        UnityEngine.GameObject ground = Box(-0.5f * normal, new UnityEngine.Vector3(40f, 1f, 40f));
+        ground.transform.rotation = slope;
+        Entity chassis = CreateBody(normal * 0.75f);
+        Manager.SetComponentData(chassis, LocalTransform.FromPositionRotation(normal * 0.75f, pose));
+        var size = new float3(1.5f, 0.5f, 3f);
+        using var shape = BoxCollider.Create(new BoxGeometry { Orientation = quaternion.identity, Size = size });
+        Manager.SetComponentData(chassis, PhysicsMass.CreateDynamic(shape.Value.MassProperties, 1000f));
+        Manager.SetComponentData(chassis, new PhysicsGravityFactor { Value = 1f });
+        using var mounts = new UnsafeParallelHashMap<Entity, EntityWheelMount>(4, Allocator.TempJob);
+        using var wheels = new NativeList<Entity>(4, Allocator.Temp);
+        try
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                float3 center = new float3(i % 2 == 0 ? -0.75f : 0.75f, -0.25f, i < 2 ? -1.25f : 1.25f);
+                Entity wheel = Manager.CreateEntity(typeof(EntityWheel), typeof(EntityWheelState), typeof(PhysicsWorldIndex));
+                Manager.SetComponentData(wheel, new EntityWheel
+                {
+                    Filter = CollisionFilter.Default,
+                    Center = center,
+                    ForcePoint = center,
+                    Orientation = quaternion.identity,
+                    Radius = 0.5f,
+                    Compression = 0.2f,
+                    Droop = 0.2f,
+                    SprungMass = 250f,
+                    Gravity = -Gravity * math.cos(math.radians(slopeDegrees)),
+                    Spring = 20000f,
+                    Damper = 2000f,
+                    Inertia = 10f,
+                    BrakeTorque = 5000f,
+                    LongitudinalGrip = 1f,
+                    LateralGrip = 1f,
+                });
+                wheels.Add(wheel);
+                mounts.Add(wheel, new EntityWheelMount { Body = chassis });
+            }
+
+            void Step(int count)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    SetColliderGroups(new ModelColliderStepGroups { Wheels = mounts });
+                    Simulate();
+                }
+            }
+
+            Step(100);
+            foreach (Entity wheel in wheels)
+            {
+                Assert.That(Manager.GetComponentData<EntityWheelState>(wheel).Grounded, Is.True);
+            }
+
+            float3 start = Manager.GetComponentData<LocalTransform>(chassis).Position;
+            PhysicsVelocity settled = Manager.GetComponentData<PhysicsVelocity>(chassis);
+            settled.Linear += push;
+            Manager.SetComponentData(chassis, settled);
+            Step(steps);
+            velocity = Manager.GetComponentData<PhysicsVelocity>(chassis).Linear;
+            return Manager.GetComponentData<LocalTransform>(chassis).Position - start;
+        }
+        finally
+        {
+            foreach (Entity wheel in wheels)
+            {
+                Manager.DestroyEntity(wheel);
+            }
+
+            Manager.DestroyEntity(chassis);
+            Simulate();
+        }
+    }
+
     [Test]
     public void PositionDriveRetargetsAnEntityJoint()
     {
