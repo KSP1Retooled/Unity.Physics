@@ -1,10 +1,12 @@
 using Unity.Burst;
 using KSP.Retooled.Physics.Reports;
 using Unity.Collections;
+using Unity.Collections.LowLevel.Unsafe;
 using Unity.Entities;
 using Unity.Jobs;
 using Unity.Physics;
 using Unity.Physics.Stepping;
+using Unity.Physics.Stepping.State;
 using Unity.Physics.Systems;
 
 namespace KSP.Retooled.Physics.Stepping
@@ -21,6 +23,9 @@ namespace KSP.Retooled.Physics.Stepping
         private EntityQuery contactReceivers;
         private EntityQuery breakableJoints;
         private EntityQuery callbacks;
+        private EntityQuery entityQueries;
+        private bool publishedEntityQueries;
+        private EntityQueryWorldState entityQueryWorld;
         private PhysicsWorldExporter.ExportPhysicsWorldTypeHandles exportHandles;
 
         public void OnCreate(ref SystemState state)
@@ -28,7 +33,9 @@ namespace KSP.Retooled.Physics.Stepping
             state.GetEntityQuery(ComponentType.ReadWrite<PhysicsCollider>());
             state.GetEntityQuery(ComponentType.ReadOnly<PhysicsWorldSingleton>());
             state.EntityManager.CreateSingleton(default(BodyPhysicsCallbacks));
+            state.EntityManager.CreateSingleton(default(EntityColliderWorld));
             callbacks = state.GetEntityQuery(ComponentType.ReadWrite<BodyPhysicsCallbacks>());
+            entityQueries = state.GetEntityQuery(ComponentType.ReadWrite<EntityColliderWorld>());
             simulations = state.GetEntityQuery(ComponentType.ReadWrite<SimulationSingleton>());
             dynamics = EntityPhysicsInput.GetDynamics(ref state);
             using var contacts = new EntityQueryBuilder(Unity.Collections.Allocator.Temp)
@@ -44,14 +51,30 @@ namespace KSP.Retooled.Physics.Stepping
             exportHandles = new PhysicsWorldExporter.ExportPhysicsWorldTypeHandles(ref state);
         }
 
+        public void OnDestroy(ref SystemState state)
+        {
+            entityQueryWorld.Dispose();
+        }
+
         [BurstCompile]
         public void OnUpdate(ref SystemState state)
         {
             // Reading the singleton would also wait for cleanup. Start post-solve work with the prepared step.
             JobHandle dependency = state.Dependency;
             var export = PrepareExport(ref state, ref dependency);
-            if (StepEntryPoints.Current->IncludeEntityBodies)
+            var stepper = StepEntryPoints.Current;
+            if (stepper->IncludeEntityBodies)
+            {
                 PrepareCallbacks(ref state, ref export);
+                if (publishedEntityQueries)
+                {
+                    entityQueries.SetSingleton(default(EntityColliderWorld));
+                    publishedEntityQueries = false;
+                }
+
+                if (stepper->HasEntityBodies)
+                    export.QueryWorld = (EntityQueryWorldState*)UnsafeUtility.AddressOf(ref entityQueryWorld);
+            }
 
             float deltaTime = state.WorldUnmanaged.Time.DeltaTime;
             if (StepEntryPoints.FinishPreparedStep(deltaTime, &dependency, &export) == 0)
@@ -59,6 +82,14 @@ namespace KSP.Retooled.Physics.Stepping
                 state.CompleteDependency();
                 Simulation simulation = simulations.GetSingleton<SimulationSingleton>().AsSimulation();
                 StepEntryPoints.FinishStep(&simulation, deltaTime, &dependency, &export);
+            }
+
+            if (export.QueryWorld != null)
+            {
+                EntityColliderWorld publication = entityQueryWorld.Publication;
+                publication.EntityOrderVersion = state.EntityManager.EntityOrderVersion;
+                entityQueries.SetSingleton(publication);
+                publishedEntityQueries = true;
             }
 
             state.Dependency = default;
