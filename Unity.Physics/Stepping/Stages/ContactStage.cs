@@ -54,6 +54,7 @@ namespace Unity.Physics.Stepping.Stages
                         Requests = requests,
                         NativeDynamics = partition.dynamicIndices.AsArray(),
                         DynamicCount = world.NumDynamicBodies,
+                        GravityStep = store->gravity * deltaTime,
                     }.Schedule(partition.entityJoints, ParallelBatchSize,
                         JobHandle.CombineDependencies(dependency, world.DynamicsWorld.JointsBuilt));
                 }
@@ -82,6 +83,7 @@ namespace Unity.Physics.Stepping.Stages
                     ContactTolerance = world.CollisionWorld.CollisionTolerance,
                     LastImpulses = contactState.lastImpulses,
                     DeltaTime = deltaTime,
+                    GravityStep = store->gravity * deltaTime,
                     BounceThreshold = store->bounceThreshold,
                 }.ScheduleUnsafe(contacts, 1, read);
 

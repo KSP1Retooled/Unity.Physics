@@ -159,6 +159,63 @@ public sealed class HybridEntityPhysicsTests : PhysicsScene
         }
     }
 
+    [Test]
+    public void ANativeBodySleepsUnderARestingEntityBody()
+    {
+        Ground();
+        UnityEngine.Rigidbody native = DynamicBox(new UnityEngine.Vector3(0f, 0.5f, 0f));
+        using var box = BoxCollider.Create(new BoxGeometry { Orientation = quaternion.identity, Size = new float3(1f) });
+        Entity body = CreateBody(new float3(0f, 1.5f, 0f));
+        try
+        {
+            Manager.AddComponentData(body, new PhysicsCollider { Value = box });
+            Manager.SetComponentData(body, PhysicsMass.CreateDynamic(box.Value.MassProperties, 1f));
+            Manager.SetComponentData(body, new PhysicsGravityFactor { Value = 1f });
+            Simulate(100);
+
+            for (int i = 0; i < 50; i++)
+            {
+                Simulate();
+                Assert.That(native.IsSleeping(), Is.True, $"step {i}");
+            }
+
+            Assert.That(Manager.GetComponentData<LocalTransform>(body).Position.y, Is.EqualTo(1.5f).Within(0.02f));
+
+            Manager.SetComponentData(body, new PhysicsVelocity { Linear = new float3(2f, 0f, 0f) });
+            Simulate();
+            Assert.That(native.IsSleeping(), Is.False);
+        }
+        finally
+        {
+            Manager.DestroyEntity(body);
+            Simulate();
+        }
+    }
+
+    [Test]
+    public void AnEntityBodyDoesNotPushASleepingKinematicBody()
+    {
+        UnityEngine.Rigidbody native = WeightlessBox(new UnityEngine.Vector3(31f, 0f, 0f));
+        native.isKinematic = true;
+        native.Sleep();
+        Assert.That(native.IsSleeping(), Is.True);
+        using var box = BoxCollider.Create(new BoxGeometry { Orientation = quaternion.identity, Size = new float3(1f) });
+        Entity body = CreateBody(new float3(30f, 0f, 0f));
+        try
+        {
+            Manager.AddComponentData(body, new PhysicsCollider { Value = box });
+            Manager.SetComponentData(body, new PhysicsVelocity { Linear = new float3(1f, 0f, 0f) });
+            Simulate();
+
+            Assert.That(Manager.GetComponentData<PhysicsVelocity>(body).Linear.x, Is.LessThan(0.05f));
+        }
+        finally
+        {
+            Manager.DestroyEntity(body);
+            Simulate();
+        }
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public void AnEntityBodyWakesASleepingNativeBody(bool throughJoint)
