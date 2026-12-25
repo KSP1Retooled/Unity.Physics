@@ -244,7 +244,7 @@ namespace KSP.Retooled.Physics.Entities
             return Current.Data.Manager.GetComponentOrderVersion<BodyTarget>();
         }
 
-        private static ref Entity EntityOf(BodyData* body) => ref *(Entity*)&body->entity;
+        private static ref Entity EntityOf(BodyData* body) => ref body->entity;
 
         /// <summary>
         /// Refresh a body's entity component pointers on the main thread.
@@ -269,6 +269,16 @@ namespace KSP.Retooled.Physics.Entities
             }
 
             Resolve(hot);
+        }
+
+        /// <summary>Completes the jobs that read or write the physics world singleton.</summary>
+        internal static void CompleteWorldReaders()
+        {
+            ref Binding binding = ref Current.Data;
+            if (binding.Bound)
+            {
+                binding.Manager.CompleteDependencyBeforeRW<PhysicsWorldSingleton>();
+            }
         }
 
         /// <summary>

@@ -18,6 +18,12 @@ namespace Unity.Physics.Stepping.State
         internal NativeList<int> builtIndices;
         internal NativeReference<int> partitionResult;
         internal bool motionsMatchStore;
+        internal int entityDynamics;
+        internal int entityStatics;
+        internal int entityJoints;
+
+        internal readonly int DynamicCount => dynamicIndices.Length + entityDynamics;
+        internal readonly int StaticCount => staticIndices.Length + entityStatics;
 
         internal void InitializeRows()
         {
@@ -68,8 +74,10 @@ namespace Unity.Physics.Stepping.State
         // StoreBodies.WriteBackJob assigns these bodies a pose that differs from the result of integrating their solved motion.
         private const BodyFlags PosedByWriteBack = BodyFlags.Sleeping | BodyFlags.HasKinematicTarget;
 
-        internal void Rebuild(WorldData* store)
+        internal void Rebuild(WorldData* store, int additionalDynamics = 0, int additionalStatics = 0)
         {
+            entityDynamics = additionalDynamics;
+            entityStatics = additionalStatics;
             new StoreBodies.PartitionBodiesJob
             {
                 World = store,
@@ -78,6 +86,7 @@ namespace Unity.Physics.Stepping.State
                 BuiltIndices = builtIndices,
                 PosedByWriteBack = PosedByWriteBack,
                 MotionsMatchStore = partitionResult,
+                AdditionalDynamics = additionalDynamics,
             }.Run();
             motionsMatchStore = partitionResult.Value != 0;
         }

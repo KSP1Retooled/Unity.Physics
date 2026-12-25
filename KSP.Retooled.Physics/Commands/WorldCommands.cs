@@ -37,6 +37,30 @@ namespace KSP.Retooled.Physics.Commands
         private const float DefaultMaxDepenetrationVelocity = 1e32f;
         private const float DefaultSleepThreshold = 0.005f;
 
+        private struct SceneLookup
+        {
+            internal bool Pending;
+            internal WorldData* World;
+        }
+
+        private static readonly SharedStatic<SceneLookup> Lookup = SharedStatic<SceneLookup>.GetOrCreate<SceneLookup>();
+
+        internal static WorldData* ResolveScene(PhysicsScene scene)
+        {
+            ref SceneLookup lookup = ref Lookup.Data;
+            lookup.Pending = true;
+            try
+            {
+                // Unity asks the backend for this scene's body counts.
+                scene.IsEmpty();
+                return lookup.World;
+            }
+            finally
+            {
+                lookup = default;
+            }
+        }
+
         /// <summary>
         /// Matches the initial fields of Physics::SimulationStepStats. World.cpp checks the field offsets.
         /// </summary>
@@ -134,6 +158,9 @@ namespace KSP.Retooled.Physics.Commands
                     a->size = ArticulationCommands.Enumerate(world, (void**)a->pointer, (uint)a->size);
                     break;
                 case WorldCommand.GetBasicStats:
+                    if (Lookup.Data.Pending)
+                        Lookup.Data.World = world;
+
                     a->value2 = ArticulationCommands.Enumerate(world, null, 0);
                     a->value = world->bodyCount;
                     break;

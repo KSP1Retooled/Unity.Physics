@@ -1,5 +1,5 @@
 using System.Runtime.InteropServices;
-using Unity.Mathematics;
+using Unity.Entities;
 using Unity.Physics.Store.Shapes;
 using Unity.Transforms;
 
@@ -34,8 +34,7 @@ namespace Unity.Physics.Store.Bodies
         /// </summary>
         public PhysicsCollider* collider;
 
-        // Holds the two integers of the entity that owns these components.
-        public int2 entity;
+        public Entity entity;
         public int orderVersion;
 
         /// <summary>

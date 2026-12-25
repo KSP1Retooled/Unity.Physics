@@ -46,6 +46,10 @@ namespace Unity.Physics
         [System.Runtime.InteropServices.FieldOffset(48)]
         public float Scale;
 
+        [System.Runtime.InteropServices.FieldOffset(46)]
+        // For native bodies, Entity.Index still identifies the store row.
+        internal bool EntityOwned;
+
         /// <summary>   Rigid body that thas identity transform, null entity, and a null collider. </summary>
         public static readonly RigidBody Zero = new RigidBody
         {

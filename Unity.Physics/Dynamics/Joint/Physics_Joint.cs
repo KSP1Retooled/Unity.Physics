@@ -688,6 +688,8 @@ namespace Unity.Physics
         /// </summary>
         public Entity Entity;
 
+        internal bool EntityOwned;
+
         /// <summary>   If true, allows these bodies to collide. </summary>
         public bool EnableCollision
         {

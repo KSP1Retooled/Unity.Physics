@@ -145,7 +145,7 @@ namespace Unity.Physics.Dynamics.Vehicles
 
                 Spin(wheel);
 
-                if (collector.Shape == null)
+                if (collector.NumHits == 0)
                 {
                     wheel->jounce = -suspension.maxDroop;
                     wheel->grounded = 0;
@@ -175,7 +175,7 @@ namespace Unity.Physics.Dynamics.Vehicles
                     + suspension.springDamperRate * jounceSpeed;
                 wheel->jounce = jounce;
                 wheel->grounded = 1;
-                wheel->hitShape = collector.Shape->owner;
+                wheel->hitShape = collector.Shape != null ? collector.Shape->owner : null;
 
                 float3 heading = math.rotate(pose.rot, math.rotate(quaternion.RotateY(wheel->steerAngle), new float3(0.0f, 0.0f, 1.0f)));
                 float3 forward = math.normalizesafe(heading - normal * math.dot(heading, normal), heading);
@@ -196,7 +196,7 @@ namespace Unity.Physics.Dynamics.Vehicles
                     sidewaysSlip = math.atan(across / (math.abs(along) + SlipSpeedPadding)),
                     suspensionCompression = jounce,
                     steerAngle = wheel->steerAngle,
-                    userData = collector.Shape->userData,
+                    userData = collector.Shape != null ? collector.Shape->userData : null,
                 };
 
                 float3 impulse = normal * (force * DeltaTime);

@@ -32,6 +32,8 @@ namespace Unity.Physics.Stepping
             [ReadOnly]
             public NativeArray<int> StaticIndices;
 
+            // Unity schedules only native rows, so the game skips entity rows when writing statics and the anchor.
+            [NativeDisableParallelForRestriction]
             public NativeArray<RigidBody> Bodies;
             public NativeArray<MotionData> MotionDatas;
             public NativeArray<MotionVelocity> MotionVelocities;
@@ -59,6 +61,12 @@ namespace Unity.Physics.Stepping
             /// </summary>
             public bool KeepStatics;
 
+            public int EntityDynamics;
+            public int EntityStatics;
+            public bool IndexBodies;
+            [NativeDisableContainerSafetyRestriction]
+            public NativeParallelHashMap<Entity, int>.ParallelWriter BodyIndex;
+
             /// <summary>
             /// Number of bodies to write. Include statics and the anchor unless KeepStatics is true.
             /// </summary>
@@ -78,16 +86,33 @@ namespace Unity.Physics.Stepping
                     }
 
                     Bodies[builtIndex] = built;
+                    IndexBody(body.entity, builtIndex);
                     WriteMotion(builtIndex, ref body);
                 }
                 else if (builtIndex < DynamicIndices.Length + StaticIndices.Length)
                 {
                     int index = StaticIndices[builtIndex - DynamicIndices.Length];
-                    Bodies[builtIndex] = RigidBodyOf(ref Store[index], index, ReadSources);
+                    builtIndex += EntityDynamics;
+                    ref BodyData body = ref Store[index];
+                    Bodies[builtIndex] = RigidBodyOf(ref body, index, ReadSources);
+                    IndexBody(body.entity, builtIndex);
                 }
                 else
                 {
-                    Bodies[builtIndex] = RigidBody.Zero;
+                    int anchor = builtIndex + EntityDynamics + EntityStatics;
+                    Bodies[anchor] = RigidBody.Zero;
+                    if (IndexBodies)
+                    {
+                        BodyIndex.TryAdd(Entity.Null, anchor);
+                    }
+                }
+            }
+
+            private void IndexBody(Entity entity, int builtIndex)
+            {
+                if (IndexBodies && entity != Entity.Null)
+                {
+                    BodyIndex.TryAdd(entity, builtIndex);
                 }
             }
 

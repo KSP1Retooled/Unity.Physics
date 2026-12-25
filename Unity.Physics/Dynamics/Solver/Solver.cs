@@ -959,6 +959,7 @@ namespace Unity.Physics
                         ref ImpulseEventSolverData impulseEventData = ref header.AccessImpulseEventSolverData();
                         impulseEventData.AccumulatedImpulse = float3.zero;
                         impulseEventData.JointEntity = joint.Entity;
+                        impulseEventData.EntityOwned = joint.EntityOwned;
                         impulseEventData.MaxImpulse = math.abs(constraint.MaxImpulse);
                         impulseEventData.IsConfigurableLimit = constraint.IsConfigurableLimit;
                     }
@@ -1254,6 +1255,7 @@ namespace Unity.Physics
                                 {
                                     Type = linear ? ConstraintType.Linear : ConstraintType.Angular,
                                     IsConfigurableLimit = impulseEventData.IsConfigurableLimit,
+                                    EntityOwned = impulseEventData.EntityOwned,
                                     Impulse = impulse,
                                     JointEntity = impulseEventData.JointEntity,
                                     BodyIndices = header.BodyPair

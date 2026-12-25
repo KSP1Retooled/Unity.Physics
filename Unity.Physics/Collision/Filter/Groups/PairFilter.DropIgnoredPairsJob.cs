@@ -87,6 +87,7 @@ namespace Unity.Physics.Collision.Filter.Groups
             {
                 DispatchPairSequencer.DispatchPair pair = Pairs[index];
                 if (pair.IsValid && pair.IsContact && pair.IsCollisionEnabled
+                    && !Bodies[pair.BodyIndexA].EntityOwned && !Bodies[pair.BodyIndexB].EntityOwned
                     && (IsArticulationParentChild(pair) || IsVesselJointed(pair, index) || IsIgnored(pair)))
                 {
                     pair.DisableCollision();

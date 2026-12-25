@@ -915,13 +915,13 @@ namespace Unity.Physics
         {
             if (input.Filter.IsEmpty)
                 return;
-            var leafProcessor = new BvhLeafProcessor(rigidBodies, StaticTree.MeshSubAabbs.AsArray());
+            var leafProcessor = new BvhLeafProcessor(rigidBodies, StoreQueriesOnly, StaticTree.MeshSubAabbs.AsArray());
             var leafCollector = new RigidBodyOverlapsCollector { RigidBodyIndices = rigidBodyIndices };
 
             leafProcessor.BaseRigidBodyIndex = DynamicTree.NumBodies;
             StaticTree.BoundingVolumeHierarchy.AabbOverlap(input, ref leafProcessor, ref leafCollector);
 
-            leafProcessor = new BvhLeafProcessor(rigidBodies);
+            leafProcessor = new BvhLeafProcessor(rigidBodies, StoreQueriesOnly);
             leafProcessor.BaseRigidBodyIndex = 0;
             DynamicTree.BoundingVolumeHierarchy.AabbOverlap(input, ref leafProcessor, ref leafCollector);
         }
@@ -932,12 +932,12 @@ namespace Unity.Physics
             if (input.Filter.IsEmpty)
                 return false;
 
-            var leafProcessor = new BvhLeafProcessor(rigidBodies, StaticTree.MeshSubAabbs.AsArray());
+            var leafProcessor = new BvhLeafProcessor(rigidBodies, StoreQueriesOnly, StaticTree.MeshSubAabbs.AsArray());
 
             leafProcessor.BaseRigidBodyIndex = DynamicTree.NumBodies;
             bool hasHit = StaticTree.BoundingVolumeHierarchy.Raycast(input, ref leafProcessor, ref collector);
 
-            leafProcessor = new BvhLeafProcessor(rigidBodies);
+            leafProcessor = new BvhLeafProcessor(rigidBodies, StoreQueriesOnly);
             leafProcessor.BaseRigidBodyIndex = 0;
             hasHit |= DynamicTree.BoundingVolumeHierarchy.Raycast(input, ref leafProcessor, ref collector);
 
@@ -954,7 +954,7 @@ namespace Unity.Physics
             if (input.Filter.IsEmpty)
                 return false;
 
-            var leafProcessor = new BvhLeafProcessor(rigidBodies, StaticTree.MeshSubAabbs.AsArray());
+            var leafProcessor = new BvhLeafProcessor(rigidBodies, StoreQueriesOnly, StaticTree.MeshSubAabbs.AsArray());
 
             leafProcessor.BaseRigidBodyIndex = DynamicTree.NumBodies;
 
@@ -970,7 +970,7 @@ namespace Unity.Physics
 
             // Dynamic leafProcessor is not using pre-fitlered MeshSubAabbs. This is because dynamic bodies require
             // updated AABBs each frame and this data would need to be recomputed. Cost/benefit would need analysis
-            leafProcessor = new BvhLeafProcessor(rigidBodies);
+            leafProcessor = new BvhLeafProcessor(rigidBodies, StoreQueriesOnly);
             leafProcessor.BaseRigidBodyIndex = 0;
             hasHit |= DynamicTree.BoundingVolumeHierarchy.Raycast(input, ref leafProcessor, ref collector);
 
@@ -985,12 +985,12 @@ namespace Unity.Physics
             if (input.Collider->GetCollisionFilter().IsEmpty)
                 return false;
 
-            var leafProcessor = new BvhLeafProcessor(rigidBodies, StaticTree.MeshSubAabbs.AsArray());
+            var leafProcessor = new BvhLeafProcessor(rigidBodies, StoreQueriesOnly, StaticTree.MeshSubAabbs.AsArray());
 
             leafProcessor.BaseRigidBodyIndex = DynamicTree.NumBodies;
             bool hasHit = StaticTree.BoundingVolumeHierarchy.ColliderCast(input, ref leafProcessor, ref collector);
 
-            leafProcessor = new BvhLeafProcessor(rigidBodies);
+            leafProcessor = new BvhLeafProcessor(rigidBodies, StoreQueriesOnly);
             leafProcessor.BaseRigidBodyIndex = 0;
             hasHit |= DynamicTree.BoundingVolumeHierarchy.ColliderCast(input, ref leafProcessor, ref collector);
 
@@ -1008,7 +1008,7 @@ namespace Unity.Physics
             if (input.Collider->GetCollisionFilter().IsEmpty)
                 return false;
 
-            var leafProcessor = new BvhLeafProcessor(rigidBodies, StaticTree.MeshSubAabbs.AsArray());
+            var leafProcessor = new BvhLeafProcessor(rigidBodies, StoreQueriesOnly, StaticTree.MeshSubAabbs.AsArray());
 
             leafProcessor.BaseRigidBodyIndex = DynamicTree.NumBodies;
 
@@ -1022,7 +1022,7 @@ namespace Unity.Physics
             metrics.MaxStackDepth = staticMetrics.MaxStackDepth;
             metrics.PrimitivesTestedTotal = staticMetrics.PrimitivesTestedTotal;
 
-            leafProcessor = new BvhLeafProcessor(rigidBodies);
+            leafProcessor = new BvhLeafProcessor(rigidBodies, StoreQueriesOnly);
             leafProcessor.BaseRigidBodyIndex = 0;
             hasHit |= DynamicTree.BoundingVolumeHierarchy.ColliderCast(input, ref leafProcessor, ref collector);
 
@@ -1035,12 +1035,12 @@ namespace Unity.Physics
         {
             if (input.Filter.IsEmpty)
                 return false;
-            var leafProcessor = new BvhLeafProcessor(rigidBodies, StaticTree.MeshSubAabbs.AsArray());
+            var leafProcessor = new BvhLeafProcessor(rigidBodies, StoreQueriesOnly, StaticTree.MeshSubAabbs.AsArray());
 
             leafProcessor.BaseRigidBodyIndex = DynamicTree.NumBodies;
             bool hasHit = StaticTree.BoundingVolumeHierarchy.Distance(input, ref leafProcessor, ref collector);
 
-            leafProcessor = new BvhLeafProcessor(rigidBodies);
+            leafProcessor = new BvhLeafProcessor(rigidBodies, StoreQueriesOnly);
             leafProcessor.BaseRigidBodyIndex = 0;
             hasHit |= DynamicTree.BoundingVolumeHierarchy.Distance(input, ref leafProcessor, ref collector);
 
@@ -1056,7 +1056,7 @@ namespace Unity.Physics
             metrics = default;
             if (input.Filter.IsEmpty)
                 return false;
-            var leafProcessor = new BvhLeafProcessor(rigidBodies, StaticTree.MeshSubAabbs.AsArray());
+            var leafProcessor = new BvhLeafProcessor(rigidBodies, StoreQueriesOnly, StaticTree.MeshSubAabbs.AsArray());
 
             leafProcessor.BaseRigidBodyIndex = DynamicTree.NumBodies;
 
@@ -1069,7 +1069,7 @@ namespace Unity.Physics
             metrics.MaxStackDepth = staticMetrics.MaxStackDepth;
             metrics.PrimitivesTestedTotal = staticMetrics.PrimitivesTestedTotal;
 
-            leafProcessor = new BvhLeafProcessor(rigidBodies);
+            leafProcessor = new BvhLeafProcessor(rigidBodies, StoreQueriesOnly);
             leafProcessor.BaseRigidBodyIndex = 0;
             hasHit |= DynamicTree.BoundingVolumeHierarchy.Distance(input, ref leafProcessor, ref collector);
 
@@ -1083,12 +1083,12 @@ namespace Unity.Physics
             Assert.IsTrue(input.Collider != null);
             if (input.Collider->GetCollisionFilter().IsEmpty)
                 return false;
-            var leafProcessor = new BvhLeafProcessor(rigidBodies, StaticTree.MeshSubAabbs.AsArray());
+            var leafProcessor = new BvhLeafProcessor(rigidBodies, StoreQueriesOnly, StaticTree.MeshSubAabbs.AsArray());
 
             leafProcessor.BaseRigidBodyIndex = DynamicTree.NumBodies;
             bool hasHit = StaticTree.BoundingVolumeHierarchy.Distance(input, ref leafProcessor, ref collector);
 
-            leafProcessor = new BvhLeafProcessor(rigidBodies);
+            leafProcessor = new BvhLeafProcessor(rigidBodies, StoreQueriesOnly);
             leafProcessor.BaseRigidBodyIndex = 0;
             hasHit |= DynamicTree.BoundingVolumeHierarchy.Distance(input, ref leafProcessor, ref collector);
 
@@ -1105,7 +1105,7 @@ namespace Unity.Physics
             Assert.IsTrue(input.Collider != null);
             if (input.Collider->GetCollisionFilter().IsEmpty)
                 return false;
-            var leafProcessor = new BvhLeafProcessor(rigidBodies, StaticTree.MeshSubAabbs.AsArray());
+            var leafProcessor = new BvhLeafProcessor(rigidBodies, StoreQueriesOnly, StaticTree.MeshSubAabbs.AsArray());
 
             leafProcessor.BaseRigidBodyIndex = DynamicTree.NumBodies;
 
@@ -1119,13 +1119,15 @@ namespace Unity.Physics
             metrics.MaxStackDepth = staticMetrics.MaxStackDepth;
             metrics.PrimitivesTestedTotal = staticMetrics.PrimitivesTestedTotal;
 
-            leafProcessor = new BvhLeafProcessor(rigidBodies);
+            leafProcessor = new BvhLeafProcessor(rigidBodies, StoreQueriesOnly);
             leafProcessor.BaseRigidBodyIndex = 0;
             hasHit |= DynamicTree.BoundingVolumeHierarchy.Distance(input, ref leafProcessor, ref collector);
 
             return hasHit;
         }
     #endif
+
+        internal bool StoreQueriesOnly;
 
         internal struct BvhLeafProcessor :
             BoundingVolumeHierarchy.IRaycastLeafProcessor,
@@ -1136,18 +1138,27 @@ namespace Unity.Physics
         {
             private readonly NativeArray<RigidBody> m_Bodies;
             private readonly NativeArray<FourTransposedAabbs> m_MeshSubAabbs;
+            private readonly bool m_StoreQueriesOnly;
             public int BaseRigidBodyIndex;
 
-            public BvhLeafProcessor(NativeArray<RigidBody> bodies, NativeArray<FourTransposedAabbs> meshSubAabbs = default)
+            public BvhLeafProcessor(NativeArray<RigidBody> bodies, bool storeQueriesOnly,
+                NativeArray<FourTransposedAabbs> meshSubAabbs = default)
             {
                 m_Bodies = bodies;
                 m_MeshSubAabbs = meshSubAabbs;
+                m_StoreQueriesOnly = storeQueriesOnly;
                 BaseRigidBodyIndex = 0;
             }
 
             public bool AabbOverlap(int rigidBodyIndex, ref NativeList<int> allHits)
             {
-                allHits.Add(BaseRigidBodyIndex + rigidBodyIndex);
+                rigidBodyIndex += BaseRigidBodyIndex;
+                if (m_StoreQueriesOnly && m_Bodies[rigidBodyIndex].EntityOwned)
+                {
+                    return false;
+                }
+
+                allHits.Add(rigidBodyIndex);
                 return true;
             }
 
@@ -1155,6 +1166,10 @@ namespace Unity.Physics
             {
                 rigidBodyIndex += BaseRigidBodyIndex;
                 RigidBody body = m_Bodies[rigidBodyIndex];
+                if (m_StoreQueriesOnly && body.EntityOwned)
+                {
+                    return false;
+                }
 
                 if (m_MeshSubAabbs.IsCreated &&
                     body.Collider.IsCreated && body.Collider.Value.Type == ColliderType.Mesh)
@@ -1184,6 +1199,10 @@ namespace Unity.Physics
                 rigidBodyIndex += BaseRigidBodyIndex;
 
                 RigidBody body = m_Bodies[rigidBodyIndex];
+                if (m_StoreQueriesOnly && body.EntityOwned)
+                {
+                    return false;
+                }
 
                 // Pre-filter: for mesh colliders, test swept collider AABB against cached mesh sub-AABBs
                 if (m_MeshSubAabbs.IsCreated &&
@@ -1223,6 +1242,10 @@ namespace Unity.Physics
                 rigidBodyIndex += BaseRigidBodyIndex;
 
                 RigidBody body = m_Bodies[rigidBodyIndex];
+                if (m_StoreQueriesOnly && body.EntityOwned)
+                {
+                    return false;
+                }
 
                 // Pre-filter: for mesh colliders, test point distance against cached mesh sub-AABBs
                 if (m_MeshSubAabbs.IsCreated &&
@@ -1256,6 +1279,10 @@ namespace Unity.Physics
                 rigidBodyIndex += BaseRigidBodyIndex;
 
                 RigidBody body = m_Bodies[rigidBodyIndex];
+                if (m_StoreQueriesOnly && body.EntityOwned)
+                {
+                    return false;
+                }
 
                 // Pre-filter: for mesh colliders, test collider AABB distance against cached mesh sub-AABBs
                 if (m_MeshSubAabbs.IsCreated &&
@@ -1291,6 +1318,11 @@ namespace Unity.Physics
             {
                 rigidBodyIndex += BaseRigidBodyIndex;
                 RigidBody body = m_Bodies[rigidBodyIndex];
+                if (m_StoreQueriesOnly && body.EntityOwned)
+                {
+                    return;
+                }
+
                 if (body.Collider.IsCreated && CollisionFilter.IsCollisionEnabled(input.Filter, body.Collider.Value.GetCollisionFilter()))
                 {
                     collector.AddRigidBodyIndices(&rigidBodyIndex, 1);

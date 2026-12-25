@@ -80,7 +80,7 @@ namespace Unity.Physics.Collision.Queries.Collectors
             }
 
             RigidBody rigidBody = bodies[hit.RigidBodyIndex];
-            if (rigidBody.Entity.Version == 0)
+            if (rigidBody.EntityOwned || rigidBody.Entity.Version == 0)
             {
                 return false;
             }

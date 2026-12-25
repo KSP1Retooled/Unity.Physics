@@ -25,7 +25,12 @@ namespace Unity.Physics.Dynamics.Vehicles
     internal unsafe struct WheelRayCollector : ICollector<RaycastHit>
     {
         internal RaycastHit Closest;
+
+        /// <summary>The native shape that was hit, or null if the wheel stands on an entity body.</summary>
         internal ShapeData* Shape;
+
+        // Entity indices with this bit set never equal a native body's serial, so ties between the two stay ordered.
+        private const uint EntitySerial = 1u << 31;
 
         private readonly NativeArray<RigidBody> bodies;
         private readonly BodyData* rows;
@@ -66,6 +71,11 @@ namespace Unity.Physics.Dynamics.Vehicles
         public bool AddHit(RaycastHit hit)
         {
             RigidBody body = bodies[hit.RigidBodyIndex];
+            if (body.EntityOwned)
+            {
+                return AddEntityHit(hit, body);
+            }
+
             if (body.Entity.Version == 0 || body.Entity.Index == ownRow)
             {
                 return false;
@@ -90,14 +100,39 @@ namespace Unity.Physics.Dynamics.Vehicles
                 return false;
             }
 
+            return Keep(hit, body, shape, (uint)body.Entity.Version);
+        }
+
+        /// <summary>
+        /// Applies the layer matrix from the entity collider's own filter. The ray's filter has already checked the layers
+        /// that the wheel hits.
+        /// </summary>
+        private bool AddEntityHit(RaycastHit hit, in RigidBody body)
+        {
+            CollisionResponsePolicy response = hit.Material.CollisionResponse;
+            if (response == CollisionResponsePolicy.RaiseTriggerEvents || response == CollisionResponsePolicy.None)
+            {
+                return false;
+            }
+
+            uint entityCollidesWith = body.Collider.Value.GetCollisionFilter(hit.ColliderKey).CollidesWith;
+            if (belongsTo != 0 && (entityCollidesWith & belongsTo) == 0)
+            {
+                return false;
+            }
+
+            return Keep(hit, body, null, EntitySerial | (uint)body.Entity.Index);
+        }
+
+        private bool Keep(RaycastHit hit, in RigidBody body, ShapeData* shape, uint serial)
+        {
             if (QueryCollectors.IsBackface((Collider*)body.Collider.GetUnsafePtr(), hit.ColliderKey, body.WorldFromBody, direction))
             {
                 return false;
             }
 
             // Break equal-distance ties by body and collider key, independent of tree traversal order.
-            uint serial = (uint)body.Entity.Version;
-            if (Shape != null && !QueryCollectors.Precedes(hit.Fraction, serial, hit.ColliderKey, Closest.Fraction, closestSerial, Closest.ColliderKey))
+            if (NumHits != 0 && !QueryCollectors.Precedes(hit.Fraction, serial, hit.ColliderKey, Closest.Fraction, closestSerial, Closest.ColliderKey))
             {
                 return false;
             }

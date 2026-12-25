@@ -161,6 +161,7 @@ namespace Unity.Physics
                     Impulse = impulseEventData.AccumulatedImpulse,
                     IsConfigurableLimit = impulseEventData.IsConfigurableLimit,
                     JointEntity = impulseEventData.JointEntity,
+                    EntityOwned = impulseEventData.EntityOwned,
                     BodyIndices = jacHeader.BodyPair
                 });
             }

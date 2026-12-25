@@ -251,6 +251,7 @@ namespace Unity.Physics
                     Type = ConstraintType.Linear,
                     Impulse = constraintSpaceImpulse,
                     JointEntity = impulseEventData.JointEntity,
+                    EntityOwned = impulseEventData.EntityOwned,
                     BodyIndices = jacHeader.BodyPair
                 });
             }

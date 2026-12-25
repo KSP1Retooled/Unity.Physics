@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using Unity.Burst;
 using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
@@ -80,10 +81,23 @@ namespace Unity.Physics.Dynamics.Contacts
             [NativeDisableUnsafePtrRestriction]
             public RigidBody* Bodies;
 
+            [NativeDisableUnsafePtrRestriction]
+            public int* MixedWakes;
+
+            [NativeDisableUnsafePtrRestriction]
+            public MotionVelocity* Motions;
+
+            public int NativeDynamics;
+            public int DynamicCount;
+            public float ContactTolerance;
+
             [ReadOnly]
             public NativeHashMap<PersistentManifoldKey, float> LastImpulses;
 
             public float DeltaTime;
+
+            /// <summary>The velocity that gravity adds in this step.</summary>
+            public float3 GravityStep;
             public float BounceThreshold;
 
             public void Execute(int bucket)
@@ -101,11 +115,25 @@ namespace Unity.Physics.Dynamics.Contacts
                     ContactHeader* header = (ContactHeader*)reader.ReadUnsafePtr(sizeof(ContactHeader));
                     bool kept = Begin(ref *header, ref output.Records, output.Points.Length, out float touchDistance,
                         out MeshFace face);
+                    int wake = MixedWakeTarget(*header);
+                    bool touchesEntity = !kept && TouchesEntityBody(*header);
+                    int firstPoint = output.Points.Length;
                     for (int i = 0; i < header->NumContacts; i++)
                     {
                         var point = (Unity.Physics.ContactPoint*)reader.ReadUnsafePtr(sizeof(Unity.Physics.ContactPoint));
                         if (!kept)
                         {
+                            if (wake >= 0 && point->Distance <= ContactTolerance)
+                            {
+                                Interlocked.Exchange(ref MixedWakes[wake + 1], 1);
+                                wake = -1;
+                            }
+
+                            if (touchesEntity)
+                            {
+                                output.Points.Add(new ManifoldPoint { Position = point->Position, Distance = point->Distance });
+                            }
+
                             continue;
                         }
 
@@ -128,9 +156,103 @@ namespace Unity.Physics.Dynamics.Contacts
                         output.Wakes |= record.Touching && !record.Trigger
                             && WakePropagation.WakeTouchedBodiesJob.Wakes(Store + record.RowA, Store + record.RowB);
                     }
+                    else if (touchesEntity)
+                    {
+                        // The report has no record for an entity contact, so its points are needed only for this test.
+                        var patch = new ManifoldRecord { FirstPoint = firstPoint, PointCount = header->NumContacts };
+                        header->FreeTwist = TouchesAtOnePoint(ref patch, ref output.Points, 0);
+                        output.Points.Length = firstPoint;
+                        SetMixedCoefficients(ref *header);
+                    }
                 }
 
                 reader.EndForEachIndex();
+            }
+
+            private bool TouchesEntityBody(in ContactHeader header)
+            {
+                return (header.JacobianFlags & (JacobianFlags.Disabled | JacobianFlags.IsTrigger)) == 0
+                    && (Bodies[header.BodyPair.BodyIndexA].EntityOwned || Bodies[header.BodyPair.BodyIndexB].EntityOwned);
+            }
+
+            /// <summary>
+            /// Combine the friction and bounciness of a native shape and an entity collider. A native collider holds neither,
+            /// so the values that the narrow phase combined ignore the native shape's material.
+            /// </summary>
+            private void SetMixedCoefficients(ref ContactHeader header)
+            {
+                RigidBody native = Bodies[header.BodyPair.BodyIndexA];
+                RigidBody entity = Bodies[header.BodyPair.BodyIndexB];
+                ColliderKey nativeKey = header.ColliderKeys.ColliderKeyA;
+                ColliderKey entityKey = header.ColliderKeys.ColliderKeyB;
+                if (native.EntityOwned)
+                {
+                    (native, entity) = (entity, native);
+                    (nativeKey, entityKey) = (entityKey, nativeKey);
+                }
+
+                if (native.EntityOwned)
+                {
+                    return;
+                }
+
+                MaterialData* a = ShapeOf(native, nativeKey, out _)->material;
+                Material b = entity.Collider.Value.GetMaterial(entityKey);
+                // Use the same number of friction anchors as a contact between native bodies.
+                float anchors = header.FreeTwist ? 1.0f : 2.0f;
+                header.CoefficientOfFriction = anchors * Combine(a->dynamicFriction, b.Friction, a->frictionCombine, ModeOf(b.FrictionCombinePolicy));
+                header.CoefficientOfRestitution = Combine(a->bounciness, b.Restitution, a->bounceCombine, ModeOf(b.RestitutionCombinePolicy));
+            }
+
+            private static uint ModeOf(Material.CombinePolicy policy)
+            {
+                switch (policy)
+                {
+                    case Material.CombinePolicy.Minimum:
+                        return StoreConstants.CombineMinimum;
+                    case Material.CombinePolicy.Maximum:
+                        return StoreConstants.CombineMaximum;
+                    default:
+                        return StoreConstants.CombineAverage;
+                }
+            }
+
+            private int MixedWakeTarget(in ContactHeader header)
+            {
+                if (MixedWakes == null || (header.JacobianFlags & (JacobianFlags.Disabled | JacobianFlags.IsTrigger)) != 0)
+                {
+                    return -1;
+                }
+
+                int a = header.BodyPair.BodyIndexA;
+                int b = header.BodyPair.BodyIndexB;
+                if (a < NativeDynamics && b >= NativeDynamics && b < DynamicCount)
+                {
+                    return WakeIfMoving(a, b);
+                }
+
+                if (b < NativeDynamics && a >= NativeDynamics && a < DynamicCount)
+                {
+                    return WakeIfMoving(b, a);
+                }
+
+                return -1;
+            }
+
+            private int WakeIfMoving(int native, int entity)
+            {
+                ref BodyData body = ref Store[Bodies[native].Entity.Index];
+                if ((body.flags & BodyFlags.Sleeping) == 0)
+                {
+                    return -1;
+                }
+
+                if (WakePropagation.EntityMoves(in Motions[entity], GravityStep, body.sleep->Threshold))
+                {
+                    return native;
+                }
+
+                return -1;
             }
 
             /// <summary>
@@ -143,6 +265,16 @@ namespace Unity.Physics.Dynamics.Contacts
                 face = default;
                 RigidBody bodyA = Bodies[header.BodyPair.BodyIndexA];
                 RigidBody bodyB = Bodies[header.BodyPair.BodyIndexB];
+                if (bodyA.EntityOwned || bodyB.EntityOwned)
+                {
+                    if ((header.JacobianFlags & (JacobianFlags.IsTrigger | JacobianFlags.Disabled)) == 0)
+                    {
+                        header.JacobianFlags |= JacobianFlags.EnableCollisionEvents;
+                    }
+
+                    return false;
+                }
+
                 ColliderKey keyA = header.ColliderKeys.ColliderKeyA;
                 ColliderKey keyB = header.ColliderKeys.ColliderKeyB;
                 ShapeData* shapeA = ShapeOf(bodyA, keyA, out int indexA);

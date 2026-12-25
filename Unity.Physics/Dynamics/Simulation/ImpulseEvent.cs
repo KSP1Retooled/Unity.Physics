@@ -125,6 +125,7 @@ namespace Unity.Physics
         public BodyIndexPair BodyIndices;
         public ConstraintType Type;
         public bool IsConfigurableLimit;
+        public bool EntityOwned;
         public Entity JointEntity;
 
         internal ImpulseEvent CreateImpulseEvent()
@@ -142,5 +143,6 @@ namespace Unity.Physics
         public float3 MaxImpulse;
         public Entity JointEntity;
         public bool IsConfigurableLimit;
+        public bool EntityOwned;
     }
 }

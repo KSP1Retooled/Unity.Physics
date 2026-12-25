@@ -68,7 +68,7 @@ namespace KSP.Retooled.Physics.Host
         /// <summary>
         /// Run this world's physics systems when Entities has started. Before then, skip simulation.
         /// </summary>
-        internal void Step(PhysicsSystemGroup group, float deltaTime)
+        internal void Step(PhysicsSystemGroup group, float deltaTime, bool includeEntities)
         {
             // Refresh row pointers on every return path: Unity reads poses after this call, including skipped
             // or failed steps.
@@ -81,6 +81,7 @@ namespace KSP.Retooled.Physics.Host
 
                 // The last step's refit of the dynamic tree writes the built world, which this step builds again.
                 state->FinishPendingRefit();
+                state->IncludeEntityBodies = includeEntities;
                 StepEntryPoints.Current = state;
                 if (FlightRecorderSwitches.Enabled)
                 {
@@ -154,6 +155,27 @@ namespace KSP.Retooled.Physics.Host
             {
                 state->HelpPendingRefit();
                 return state->OnlyRefitPending ? StoreConstants.QueryWorldBuilt : StoreConstants.QueryWorldDeferred;
+            }
+
+            // The ECS singleton still exposes the mixed world, so native queries get a world of their own.
+            if (state->HasEntityBodies && store->queryWorld != null)
+            {
+                state->FinishPendingRefit();
+                if (state->OnlyRefitPending)
+                {
+                    return StoreConstants.QueryWorldBuilt;
+                }
+
+                // The build replaces colliders that ECS queries in the mixed world may still read. Only a build with
+                // safety checks can detect such a job, so finish the ones that Entities knows about.
+                BodyEntities.CompleteWorldReaders();
+                if (!state->CanBuildNativeQueries())
+                {
+                    return StoreConstants.QueryWorldDeferred;
+                }
+
+                StepEntryPoints.BuildNativeQueries(state);
+                return StoreConstants.QueryWorldBuilt;
             }
 
             if (!state->CanWriteContainers())

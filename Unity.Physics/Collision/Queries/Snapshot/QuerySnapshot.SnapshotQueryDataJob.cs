@@ -41,10 +41,11 @@ namespace Unity.Physics.Collision.Queries.Snapshot
             public NativeArray<QueryShape> QueryShapes;
 
             public uint EngineObjectIdOffset;
+            public int EntityDynamics;
 
             public void Execute(int i)
             {
-                int row = FindFirstShapesJob.StoreRow(DynamicIndices, StaticIndices, i);
+                int row = FindFirstShapesJob.StoreRow(DynamicIndices, StaticIndices, i, EntityDynamics);
                 if (row < 0)
                 {
                     QueryBodies[i] = default;
