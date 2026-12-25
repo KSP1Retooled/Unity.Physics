@@ -4,17 +4,12 @@ using Unity.Physics.Store.Shapes;
 using Unity.Physics.Store.World;
 using Unity.Physics.Stepping;
 using System.Threading;
+using UnityEngine;
 
 namespace Unity.Physics.Dynamics.Bodies
 {
     internal static unsafe partial class ExternalForces
     {
-        // Physics::ForceMode.
-        private const uint ForceModeForce = 0;
-        private const uint ForceModeImpulse = 1;
-        private const uint ForceModeVelocityChange = 2;
-        private const uint ForceModeAcceleration = 5;
-
         private const BodyFlags Immobile = BodyFlags.Kinematic | BodyFlags.Static;
 
         internal static void AddForce(BodyData* hot, CommandArgs* a)
@@ -24,22 +19,7 @@ namespace Unity.Physics.Dynamics.Bodies
                 return;
             }
 
-            switch (a->mode)
-            {
-                case ForceModeForce:
-                    hot->forces->Force += a->vector;
-                    break;
-                case ForceModeImpulse:
-                    hot->forces->Impulse += a->vector;
-                    break;
-                case ForceModeVelocityChange:
-                    hot->forces->VelocityChange += a->vector;
-                    break;
-                case ForceModeAcceleration:
-                    hot->forces->Acceleration += a->vector;
-                    break;
-            }
-
+            hot->forces->AddForce(a->vector, (ForceMode)a->mode);
             BodyKinematics.WakeIfAsked(hot, a);
         }
 
@@ -50,22 +30,7 @@ namespace Unity.Physics.Dynamics.Bodies
                 return;
             }
 
-            switch (a->mode)
-            {
-                case ForceModeForce:
-                    hot->forces->Torque += a->vector;
-                    break;
-                case ForceModeImpulse:
-                    hot->forces->AngularImpulse += a->vector;
-                    break;
-                case ForceModeVelocityChange:
-                    hot->forces->AngularVelocityChange += a->vector;
-                    break;
-                case ForceModeAcceleration:
-                    hot->forces->AngularAcceleration += a->vector;
-                    break;
-            }
-
+            hot->forces->AddTorque(a->vector, (ForceMode)a->mode);
             BodyKinematics.WakeIfAsked(hot, a);
         }
 

@@ -1,5 +1,6 @@
 using Unity.Entities;
 using Unity.Mathematics;
+using UnityEngine;
 
 namespace Unity.Physics;
 
@@ -42,10 +43,9 @@ internal struct BodySleep : IComponentData
 }
 
 /// <summary>
-/// Accumulate forces, torques and velocity changes between steps, separately for each ForceMode.
-/// Cleared during the step.
+/// Accumulates world-space forces and torques between steps. A step consumes these values once.
 /// </summary>
-internal struct BodyForces : IComponentData
+public struct BodyForces : IComponentData
 {
     /// <summary>Stores ForceMode.Force in newtons. During the step, it is scaled by dt / mass.</summary>
     public float3 Force;
@@ -72,6 +72,71 @@ internal struct BodyForces : IComponentData
 
     /// <summary>Stores ForceMode.VelocityChange in rad/s.</summary>
     public float3 AngularVelocityChange;
+
+    /// <summary>Queues a world-space force using the units specified by <paramref name="mode"/>.</summary>
+    public void AddForce(float3 force, ForceMode mode = ForceMode.Force)
+    {
+        switch (mode)
+        {
+            case ForceMode.Force:
+                Force += force;
+                break;
+            case ForceMode.Acceleration:
+                Acceleration += force;
+                break;
+            case ForceMode.Impulse:
+                Impulse += force;
+                break;
+            case ForceMode.VelocityChange:
+                VelocityChange += force;
+                break;
+        }
+    }
+
+    /// <summary>Queues a world-space torque using the units specified by <paramref name="mode"/>.</summary>
+    public void AddTorque(float3 torque, ForceMode mode = ForceMode.Force)
+    {
+        switch (mode)
+        {
+            case ForceMode.Force:
+                Torque += torque;
+                break;
+            case ForceMode.Acceleration:
+                AngularAcceleration += torque;
+                break;
+            case ForceMode.Impulse:
+                AngularImpulse += torque;
+                break;
+            case ForceMode.VelocityChange:
+                AngularVelocityChange += torque;
+                break;
+        }
+    }
+
+    /// <summary>Queues a force and its torque about the center of mass. Both positions are in world space.</summary>
+    public void AddForceAtPosition(float3 force, float3 position, float3 centerOfMass, ForceMode mode = ForceMode.Force)
+    {
+        AddForce(force, mode);
+        AddTorque(math.cross(position - centerOfMass, force), mode);
+    }
+
+    /// <summary>
+    /// Applies the queued changes to an awake dynamic body's velocity and clears them. The caller owns wake state,
+    /// gravity, damping and velocity limits. Angular velocity uses the principal axes of inertia.
+    /// </summary>
+    public void Consume(ref PhysicsVelocity velocity, in PhysicsMass mass, quaternion bodyRotation, float deltaTime)
+    {
+        velocity.Linear += (Force * mass.InverseMass + Acceleration) * deltaTime;
+        velocity.Linear += Impulse * mass.InverseMass + VelocityChange;
+
+        quaternion inertiaFromWorld = math.conjugate(math.mul(bodyRotation, mass.Transform.rot));
+        float3 torqueImpulse = Torque * deltaTime + AngularImpulse;
+        float3 acceleration = AngularAcceleration * deltaTime + AngularVelocityChange;
+        float3 angular = velocity.Angular + math.rotate(inertiaFromWorld, acceleration);
+        velocity.Angular = angular + math.rotate(inertiaFromWorld, torqueImpulse) * mass.InverseInertia;
+
+        this = default;
+    }
 }
 
 /// <summary>Stores the pose that a kinematic rigid body should reach by the next step.</summary>
