@@ -197,7 +197,9 @@ namespace Unity.Physics.Dynamics.Contacts
 
                 MaterialData* a = ShapeOf(native, nativeKey, out _)->material;
                 Material b = entity.Collider.Value.GetMaterial(entityKey);
-                header.CoefficientOfFriction = Combine(a->dynamicFriction, b.Friction, a->frictionCombine, ModeOf(b.FrictionCombinePolicy));
+                // Use the same number of friction anchors as a contact between native bodies.
+                float anchors = header.FreeTwist ? 1.0f : 2.0f;
+                header.CoefficientOfFriction = anchors * Combine(a->dynamicFriction, b.Friction, a->frictionCombine, ModeOf(b.FrictionCombinePolicy));
                 header.CoefficientOfRestitution = Combine(a->bounciness, b.Restitution, a->bounceCombine, ModeOf(b.RestitutionCombinePolicy));
             }
 
