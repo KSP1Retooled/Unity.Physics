@@ -26,7 +26,10 @@ namespace Unity.Physics.Dynamics.Vehicles
     {
         internal RaycastHit Closest;
 
-        /// <summary>The native shape that was hit, or null if the wheel stands on an entity body.</summary>
+        /// <summary>
+        /// The native shape that was hit, or that the entity collider that was hit was copied from. Null for any other
+        /// entity collider.
+        /// </summary>
         internal ShapeData* Shape;
 
         // Entity indices with this bit set never equal a native body's serial, so ties between the two stay ordered.
@@ -41,10 +44,11 @@ namespace Unity.Physics.Dynamics.Vehicles
         private readonly uint ignoreId;
         private readonly uint groupRecord;
         private readonly float3 direction;
+        private ModelColliderFilters filters;
         private uint closestSerial;
 
         internal WheelRayCollector(NativeArray<RigidBody> bodies, BodyData* rows, StoreGlobals* globals, int ownRow,
-            uint collidesWith, uint belongsTo, uint ignoreId, uint groupRecord, float3 direction)
+            uint collidesWith, uint belongsTo, uint ignoreId, uint groupRecord, float3 direction, in ModelColliderFilters filters)
         {
             this.bodies = bodies;
             this.rows = rows;
@@ -55,6 +59,7 @@ namespace Unity.Physics.Dynamics.Vehicles
             this.ignoreId = ignoreId;
             this.groupRecord = groupRecord;
             this.direction = direction;
+            this.filters = filters;
             Closest = default;
             Shape = null;
             closestSerial = 0;
@@ -95,7 +100,7 @@ namespace Unity.Physics.Dynamics.Vehicles
                 return false;
             }
 
-            if (IgnoreTable.Contains(globals, ignoreId, shape->ignorePairId) || GroupTable.Ignores(globals, groupRecord, shape))
+            if (IgnoresShape(shape) || (filters.Proxies.IsCreated && filters.IsProxy(globals, shape)))
             {
                 return false;
             }
@@ -121,7 +126,27 @@ namespace Unity.Physics.Dynamics.Vehicles
                 return false;
             }
 
-            return Keep(hit, body, null, EntitySerial | (uint)body.Entity.Index);
+            ShapeData* source = null;
+            if (filters.Shapes.IsCreated)
+            {
+                if (filters.IsInactive(globals, in body, hit.ColliderKey))
+                {
+                    return false;
+                }
+
+                source = filters.SourceOf(globals, in body, hit.ColliderKey);
+                if (source != null && IgnoresShape(source))
+                {
+                    return false;
+                }
+            }
+
+            return Keep(hit, body, source, EntitySerial | (uint)body.Entity.Index);
+        }
+
+        private bool IgnoresShape(ShapeData* shape)
+        {
+            return IgnoreTable.Contains(globals, ignoreId, shape->ignorePairId) || GroupTable.Ignores(globals, groupRecord, shape);
         }
 
         private bool Keep(RaycastHit hit, in RigidBody body, ShapeData* shape, uint serial)

@@ -4,6 +4,7 @@ using Unity.Entities;
 using Unity.Jobs;
 using Unity.Mathematics;
 using Unity.Physics.Systems;
+using Unity.Physics.Dynamics.Vehicles;
 using Unity.Transforms;
 using BuildJobs = Unity.Physics.Systems.PhysicsWorldBuilder.Jobs;
 
@@ -21,6 +22,9 @@ internal struct EntityPhysicsInput
     internal float3 Gravity;
     internal AllocatorManager.AllocatorHandle StepAllocator;
     internal PhysicsWorldData.PhysicsWorldComponentHandles Handles;
+    internal EntityWheelSolver WheelSolver;
+    internal bool HasWheels;
+    internal ModelColliderFilters ColliderFilters;
 
     internal readonly bool IsEmpty => DynamicCount == 0 && StaticCount == 0 && JointCount == 0;
 

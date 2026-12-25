@@ -69,6 +69,8 @@ namespace Unity.Physics.Dynamics.Vehicles
 
             public float DeltaTime;
 
+            internal ModelColliderFilters ColliderFilters;
+
             public void Execute()
             {
                 float gravity = math.length(Store->gravity);
@@ -135,7 +137,7 @@ namespace Unity.Physics.Dynamics.Vehicles
                 ulong engineId = wheel->userData != null ? *(ulong*)((byte*)wheel->userData + Globals->engineObjectIdOffset) : 0;
                 uint groupRecord = GroupTable.RecordOfCollider(Globals, engineId);
                 var collector = new WheelRayCollector(Collision.Bodies, Store->bodies, Globals, row, wheel->collidesWith, wheel->belongsTo,
-                    wheel->filterIds >> 16, groupRecord, -up);
+                    wheel->filterIds >> 16, groupRecord, -up, in ColliderFilters);
                 Collision.CastRay(new RaycastInput
                 {
                     Start = start,

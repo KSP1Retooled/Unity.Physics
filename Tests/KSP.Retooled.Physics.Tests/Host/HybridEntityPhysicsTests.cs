@@ -1,6 +1,7 @@
 using NUnit.Framework;
 using KSP.Retooled.Physics.Entities;
 using Unity.Collections;
+using Unity.Collections.LowLevel.Unsafe;
 using Unity.Entities;
 using Unity.Mathematics;
 using Unity.Physics;
@@ -195,6 +196,424 @@ public sealed class HybridEntityPhysicsTests : PhysicsScene
             Manager.DestroyEntity(triggerShape);
             Simulate();
         }
+    }
+
+    [Test]
+    public void EntityWheelsShareAChassisAndPushTheirGroundBody()
+    {
+        Box(new UnityEngine.Vector3(0f, -10f, 0f), new UnityEngine.Vector3(20f, 1f, 20f));
+        Entity chassis = CreateBody(new float3(0f, 0.8f, 0f));
+        Entity platform = CreateBody(new float3(0f, -0.5f, 0f));
+        using var geometry = BoxCollider.Create(new BoxGeometry
+        {
+            Size = new float3(8f, 1f, 8f),
+            Orientation = quaternion.identity,
+        });
+        Entity left = Manager.CreateEntity(typeof(EntityWheel), typeof(EntityWheelState), typeof(PhysicsWorldIndex));
+        Entity right = Manager.CreateEntity(typeof(EntityWheel), typeof(EntityWheelState), typeof(PhysicsWorldIndex));
+        using var mounts = new UnsafeParallelHashMap<Entity, EntityWheelMount>(2, Allocator.TempJob);
+        try
+        {
+            Manager.AddComponentData(platform, new PhysicsCollider { Value = geometry });
+            var wheel = new EntityWheel
+            {
+                Filter = CollisionFilter.Default,
+                Center = new float3(-0.5f, 0f, 0f),
+                Orientation = quaternion.identity,
+                Radius = 0.5f,
+                Compression = 0.25f,
+                Droop = 0.5f,
+                SprungMass = 2f,
+                Gravity = 10f,
+                Spring = 20f,
+                Inertia = 1f,
+                MotorTorque = 3f,
+                LongitudinalGrip = 1f,
+                LateralGrip = 1f,
+            };
+            Manager.SetComponentData(left, wheel);
+            wheel.Center.x = 0.5f;
+            Manager.SetComponentData(right, wheel);
+            mounts.Add(left, new EntityWheelMount { Body = chassis });
+            mounts.Add(right, new EntityWheelMount { Body = chassis });
+            SetColliderGroups(new ModelColliderStepGroups { Wheels = mounts });
+            Entity changed = Manager.CreateEntity();
+            Manager.DestroyEntity(changed);
+            Simulate();
+            Assert.That(Manager.GetComponentData<EntityWheelState>(left).Grounded, Is.False);
+
+            SetColliderGroups(new ModelColliderStepGroups { Wheels = mounts });
+
+            Simulate();
+            EntityWheelState leftHit = Manager.GetComponentData<EntityWheelState>(left);
+            EntityWheelState rightHit = Manager.GetComponentData<EntityWheelState>(right);
+            Assert.That(leftHit.Grounded && rightHit.Grounded, Is.True);
+            Assert.That(leftHit.Load, Is.EqualTo(14f).Within(0.01f));
+            Assert.That(leftHit.Spin, Is.GreaterThan(0f));
+            float3 chassisSpeed = Manager.GetComponentData<PhysicsVelocity>(chassis).Linear;
+            float3 platformSpeed = Manager.GetComponentData<PhysicsVelocity>(platform).Linear;
+            Assert.That(chassisSpeed.y, Is.GreaterThan(0f));
+            Assert.That(chassisSpeed.z, Is.GreaterThan(0f));
+            Assert.That(math.length(chassisSpeed + platformSpeed), Is.LessThan(0.001f));
+        }
+        finally
+        {
+            Manager.DestroyEntity(left);
+            Manager.DestroyEntity(right);
+            Manager.DestroyEntity(chassis);
+            Manager.DestroyEntity(platform);
+            Simulate();
+        }
+    }
+
+    [TestCase(0f)]
+    [TestCase(90f)]
+    public void ABrakedEntityVehicleHoldsStillOnASlope(float headingDegrees)
+    {
+        float3 drift = DriveOnSlope(10f, headingDegrees, float3.zero, 100, out float3 groundVelocity);
+
+        Assert.That(math.length(drift), Is.LessThan(0.01f), $"moved {drift} m in 2 s, velocity {groundVelocity}");
+    }
+
+    [Test]
+    public void EntityWheelsStopASidewaysSlideWithoutReversingIt()
+    {
+        DriveOnSlope(0f, 0f, new float3(0.05f, 0f, 0f), 1, out float3 groundVelocity);
+
+        Assert.That(groundVelocity.x, Is.EqualTo(0f).Within(0.005f), "sideways speed in m/s, one step after 0.05 m/s");
+    }
+
+    /// <summary>
+    /// Lets a braked vehicle with four wheels settle on a slope, adds a velocity, and returns how far it then moves.
+    /// The ground velocity is that of the vehicle where it meets the ground, because the chassis itself also rolls.
+    /// </summary>
+    private float3 DriveOnSlope(float slopeDegrees, float headingDegrees, float3 push, int steps, out float3 groundVelocity)
+    {
+        quaternion slope = quaternion.RotateX(math.radians(slopeDegrees));
+        float3 normal = math.rotate(slope, math.up());
+        quaternion pose = math.mul(slope, quaternion.RotateY(math.radians(headingDegrees)));
+        UnityEngine.GameObject ground = Box(-0.5f * normal, new UnityEngine.Vector3(40f, 1f, 40f));
+        ground.transform.rotation = slope;
+        Entity chassis = CreateBody(normal * 0.75f);
+        Manager.SetComponentData(chassis, LocalTransform.FromPositionRotation(normal * 0.75f, pose));
+        var size = new float3(1.5f, 0.5f, 3f);
+        using var shape = BoxCollider.Create(new BoxGeometry { Orientation = quaternion.identity, Size = size });
+        Manager.SetComponentData(chassis, PhysicsMass.CreateDynamic(shape.Value.MassProperties, 1000f));
+        Manager.SetComponentData(chassis, new PhysicsGravityFactor { Value = 1f });
+        using var mounts = new UnsafeParallelHashMap<Entity, EntityWheelMount>(4, Allocator.TempJob);
+        using var wheels = new NativeList<Entity>(4, Allocator.Temp);
+        try
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                float3 center = new float3(i % 2 == 0 ? -0.75f : 0.75f, -0.25f, i < 2 ? -1.25f : 1.25f);
+                Entity wheel = Manager.CreateEntity(typeof(EntityWheel), typeof(EntityWheelState), typeof(PhysicsWorldIndex));
+                Manager.SetComponentData(wheel, new EntityWheel
+                {
+                    Filter = CollisionFilter.Default,
+                    Center = center,
+                    ForcePoint = center,
+                    Orientation = quaternion.identity,
+                    Radius = 0.5f,
+                    Compression = 0.2f,
+                    Droop = 0.2f,
+                    SprungMass = 250f,
+                    Gravity = -Gravity * math.cos(math.radians(slopeDegrees)),
+                    Spring = 20000f,
+                    Damper = 2000f,
+                    Inertia = 10f,
+                    BrakeTorque = 5000f,
+                    LongitudinalGrip = 1f,
+                    LateralGrip = 1f,
+                });
+                wheels.Add(wheel);
+                mounts.Add(wheel, new EntityWheelMount { Body = chassis });
+            }
+
+            void Step(int count)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    SetColliderGroups(new ModelColliderStepGroups { Wheels = mounts });
+                    Simulate();
+                }
+            }
+
+            Step(100);
+            foreach (Entity wheel in wheels)
+            {
+                Assert.That(Manager.GetComponentData<EntityWheelState>(wheel).Grounded, Is.True);
+            }
+
+            float3 start = Manager.GetComponentData<LocalTransform>(chassis).Position;
+            PhysicsVelocity settled = Manager.GetComponentData<PhysicsVelocity>(chassis);
+            settled.Linear += push;
+            Manager.SetComponentData(chassis, settled);
+            Step(steps);
+            PhysicsVelocity velocity = Manager.GetComponentData<PhysicsVelocity>(chassis);
+            LocalTransform transform = Manager.GetComponentData<LocalTransform>(chassis);
+            quaternion inertiaRotation = Manager.GetComponentData<PhysicsMass>(chassis).InertiaOrientation;
+            float3 angular = math.rotate(math.mul(transform.Rotation, inertiaRotation), velocity.Angular);
+            float height = math.dot(transform.Position, normal);
+            groundVelocity = velocity.Linear + math.cross(angular, -height * normal);
+            return transform.Position - start;
+        }
+        finally
+        {
+            foreach (Entity wheel in wheels)
+            {
+                Manager.DestroyEntity(wheel);
+            }
+
+            Manager.DestroyEntity(chassis);
+            Simulate();
+        }
+    }
+
+    [Test]
+    public void PositionDriveRetargetsAnEntityJoint()
+    {
+        Ground();
+        Entity chassis = CreateBody(new float3(30f, 2f, 0f));
+        Entity carriage = CreateBody(new float3(32f, 2f, 0f));
+        Entity joint = Manager.CreateEntity(typeof(PhysicsWorldIndex), typeof(PhysicsConstrainedBodyPair),
+            typeof(PhysicsJoint), typeof(EntityJointDrive));
+        try
+        {
+            var pivot = new BodyFrame(new RigidTransform(quaternion.identity, new float3(2f, 0f, 0f)));
+            Manager.SetComponentData(joint, new PhysicsConstrainedBodyPair(chassis, carriage, enableCollision: false));
+            Manager.SetComponentData(joint, PhysicsJoint.CreateFixed(pivot, BodyFrame.Identity));
+            var drive = new EntityJointDrive
+            {
+                Mode = EntityJointDriveMode.Position,
+                Target = 0.5f,
+                MaximumForce = 100f,
+                Frequency = 5f,
+                DampingRatio = 1f,
+            };
+            Manager.SetComponentData(joint, drive);
+
+            Simulate(40);
+            Assert.That(Manager.GetComponentData<PhysicsJoint>(joint).JointType, Is.EqualTo(JointType.PositionalMotor));
+            float forward = Manager.GetComponentData<LocalTransform>(carriage).Position.x
+                - Manager.GetComponentData<LocalTransform>(chassis).Position.x - 2f;
+            Assert.That(math.abs(forward), Is.EqualTo(0.5f).Within(0.05f));
+
+            drive.Target = -0.5f;
+            Manager.SetComponentData(joint, drive);
+            Simulate(40);
+            float reverse = Manager.GetComponentData<LocalTransform>(carriage).Position.x
+                - Manager.GetComponentData<LocalTransform>(chassis).Position.x - 2f;
+            Assert.That(reverse, Is.EqualTo(-forward).Within(0.05f));
+        }
+        finally
+        {
+            Manager.DestroyEntity(joint);
+            Manager.DestroyEntity(chassis);
+            Manager.DestroyEntity(carriage);
+            Simulate();
+        }
+    }
+
+    [TestCase(EntityJointDriveMode.Position)]
+    [TestCase(EntityJointDriveMode.Rotation)]
+    [TestCase(EntityJointDriveMode.AngularVelocity)]
+    public void ADisabledDriveStopsPushing(EntityJointDriveMode mode)
+    {
+        Ground();
+        Entity chassis = CreateBody(new float3(30f, 2f, 0f));
+        Entity carriage = CreateBody(new float3(30f, 2f, 0f));
+        Entity motor = Manager.CreateEntity(typeof(PhysicsWorldIndex), typeof(PhysicsConstrainedBodyPair),
+            typeof(PhysicsJoint), typeof(EntityJointDrive));
+        try
+        {
+            Manager.SetComponentData(motor, new PhysicsConstrainedBodyPair(carriage, chassis, enableCollision: false));
+            Manager.SetComponentData(motor, PhysicsJoint.CreateFixed(BodyFrame.Identity, BodyFrame.Identity));
+            Manager.SetComponentData(motor, new EntityJointDrive
+            {
+                Mode = mode,
+                Target = 0.8f,
+                MaximumForce = 8f,
+                Frequency = 5f,
+                DampingRatio = 1f
+            });
+            Simulate(3);
+            Assert.That(Speed(), Is.GreaterThan(0.05f), "the drive pushes while it is enabled");
+
+            Manager.SetComponentEnabled<EntityJointDrive>(motor, false);
+            Manager.SetComponentData(chassis, default(PhysicsVelocity));
+            Manager.SetComponentData(carriage, default(PhysicsVelocity));
+            Simulate(10);
+            Assert.That(Speed(), Is.LessThan(0.001f), "the drive pushes after it is disabled");
+
+            Manager.SetComponentEnabled<EntityJointDrive>(motor, true);
+            Simulate(3);
+            Assert.That(Speed(), Is.GreaterThan(0.05f), "the drive pushes again");
+        }
+        finally
+        {
+            Manager.DestroyEntity(motor);
+            Manager.DestroyEntity(carriage);
+            Manager.DestroyEntity(chassis);
+            Simulate();
+        }
+
+        float Speed()
+        {
+            PhysicsVelocity velocity = Manager.GetComponentData<PhysicsVelocity>(carriage);
+            return math.length(velocity.Linear) + math.length(velocity.Angular);
+        }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ServoTravelStopHoldsAgainstTheMotor(bool rotation)
+    {
+        Ground();
+        Entity chassis = CreateBody(new float3(30f, 2f, 0f));
+        Entity carriage = CreateBody(new float3(30f, 2f, 0f));
+        Entity motor = Manager.CreateEntity(typeof(PhysicsWorldIndex), typeof(PhysicsConstrainedBodyPair),
+            typeof(PhysicsJoint), typeof(EntityJointDrive));
+        Entity limit = Manager.CreateEntity(typeof(PhysicsWorldIndex), typeof(PhysicsConstrainedBodyPair),
+            typeof(PhysicsJoint));
+        try
+        {
+            var pair = new PhysicsConstrainedBodyPair(carriage, chassis, enableCollision: false);
+            var travel = new Unity.Physics.Math.FloatRange(-0.25f, 0.25f);
+            EntityJointDriveMode mode = EntityJointDriveMode.Position;
+            PhysicsJoint travelStop = PhysicsJoint.CreateLinearTravelLimit(BodyFrame.Identity, BodyFrame.Identity, travel);
+            if (rotation)
+            {
+                mode = EntityJointDriveMode.Rotation;
+                travelStop = PhysicsJoint.CreateAngularTravelLimit(BodyFrame.Identity, BodyFrame.Identity, travel);
+            }
+
+            Manager.SetComponentData(motor, pair);
+            Manager.SetComponentData(motor, PhysicsJoint.CreateFixed(BodyFrame.Identity, BodyFrame.Identity));
+            Manager.SetComponentData(limit, pair);
+            Manager.SetComponentData(limit, travelStop);
+            Manager.SetComponentData(motor, new EntityJointDrive
+            {
+                Mode = mode,
+                Target = 0.8f,
+                MaximumForce = 8f,
+                Frequency = 5f,
+                DampingRatio = 1f
+            });
+
+            Simulate(80);
+            LocalTransform first = Manager.GetComponentData<LocalTransform>(chassis);
+            LocalTransform second = Manager.GetComponentData<LocalTransform>(carriage);
+            float displacement = math.abs(second.Position.x - first.Position.x);
+            if (rotation)
+            {
+                quaternion relative = math.mul(math.inverse(first.Rotation), second.Rotation);
+                displacement = 2f * math.atan2(math.abs(relative.value.x), math.abs(relative.value.w));
+            }
+
+            Assert.That(displacement, Is.EqualTo(travel.Max).Within(0.06f));
+        }
+        finally
+        {
+            Manager.DestroyEntity(limit);
+            Manager.DestroyEntity(motor);
+            Manager.DestroyEntity(carriage);
+            Manager.DestroyEntity(chassis);
+            Simulate();
+        }
+    }
+
+    [Test]
+    public void ModelCompoundsKeepVesselAndExplicitColliderIgnores()
+    {
+        var firstPosition = new float3(0f, 3f, 0f);
+        var secondPosition = new float3(0.75f, 3f, 0f);
+        var firstSource = WeightlessBox(firstPosition).GetComponent<UnityEngine.BoxCollider>();
+        var secondSource = Box(secondPosition, UnityEngine.Vector3.one).GetComponent<UnityEngine.BoxCollider>();
+        ulong firstId = UnityEngine.EntityId.ToULong(firstSource.GetEntityId());
+        ulong secondId = UnityEngine.EntityId.ToULong(secondSource.GetEntityId());
+        Entity first = CreateBody(firstPosition);
+        Entity second = CreateBody(secondPosition);
+        Entity firstLeaf = Manager.CreateEntity(typeof(ModelColliderBinding));
+        Entity secondLeaf = Manager.CreateEntity(typeof(ModelColliderBinding));
+        Entity vessel = Manager.CreateEntity();
+        using var sources = new NativeArray<ModelColliderSource>(new[]
+        {
+            new ModelColliderSource { ColliderId = firstId, Leaf = firstLeaf },
+            new ModelColliderSource { ColliderId = secondId, Leaf = secondLeaf },
+        }, Allocator.TempJob);
+        using var ranges = new NativeArray<ModelColliderRange>(new[]
+        {
+            new ModelColliderRange { Count = 1, WorldFromBody = new RigidTransform(quaternion.identity, firstPosition) },
+            new ModelColliderRange { Start = 1, Count = 1, WorldFromBody = new RigidTransform(quaternion.identity, secondPosition) },
+        }, Allocator.TempJob);
+        using var baked = new NativeArray<ModelColliderBake>(2, Allocator.TempJob);
+        using var groups = new UnsafeParallelHashMap<Entity, ModelColliderGroup>(2, Allocator.TempJob);
+        var firstBinding = new ModelColliderBinding
+        {
+            NativeId = firstId,
+            NativeQueryProxy = true,
+        };
+        var secondBinding = new ModelColliderBinding
+        {
+            NativeId = secondId,
+            NativeQueryProxy = true,
+        };
+        try
+        {
+            UnityEngine.Physics.SyncTransforms();
+            ModelColliderBaker.Schedule(sources, ranges, baked).Complete();
+            Assert.That(baked[0].Success && baked[1].Success, Is.True);
+            Manager.AddComponentData(first, new PhysicsCollider { Value = baked[0].Collider });
+            Manager.AddComponentData(second, new PhysicsCollider { Value = baked[1].Collider });
+            Manager.SetComponentData(firstLeaf, firstBinding);
+            Manager.SetComponentData(secondLeaf, secondBinding);
+            groups.Add(firstLeaf, new ModelColliderGroup { Vessel = vessel, Part = first });
+            groups.Add(secondLeaf, new ModelColliderGroup { Vessel = vessel, Part = second });
+
+            SetColliderGroups(new ModelColliderStepGroups { Leaves = groups });
+            Simulate();
+            Assert.That(Manager.GetComponentData<LocalTransform>(first).Position.x, Is.EqualTo(firstPosition.x).Within(0.001f));
+
+            UnityEngine.Physics.IgnoreCollision(firstSource, secondSource, true);
+            Assert.That(UnityEngine.Physics.GetIgnoreCollision(firstSource, secondSource), Is.True);
+            groups.Remove(secondLeaf);
+            SetColliderGroups(new ModelColliderStepGroups { Leaves = groups });
+            Simulate();
+            Assert.That(Manager.GetComponentData<LocalTransform>(first).Position.x, Is.EqualTo(firstPosition.x).Within(0.001f));
+
+            UnityEngine.Physics.IgnoreCollision(firstSource, secondSource, false);
+            firstSource.enabled = false;
+            UnityEngine.Physics.SyncTransforms();
+            Simulate();
+            Assert.That(Manager.GetComponentData<LocalTransform>(first).Position.x, Is.EqualTo(firstPosition.x).Within(0.001f));
+
+            firstSource.enabled = true;
+            UnityEngine.Physics.SyncTransforms();
+            Simulate();
+            Assert.That(Manager.GetComponentData<LocalTransform>(first).Position.x, Is.LessThan(firstPosition.x - 0.01f));
+        }
+        finally
+        {
+            Manager.DestroyEntity(first);
+            Manager.DestroyEntity(second);
+            Manager.DestroyEntity(firstLeaf);
+            Manager.DestroyEntity(secondLeaf);
+            Manager.DestroyEntity(vessel);
+            Simulate();
+            for (int index = 0; index < baked.Length; index++)
+            {
+                if (baked[index].Collider.IsCreated)
+                    baked[index].Collider.Dispose();
+            }
+        }
+    }
+
+    private static void SetColliderGroups(ModelColliderStepGroups groups)
+    {
+        groups.EntityOrderVersion = Manager.EntityOrderVersion;
+        using EntityQuery query = Manager.CreateEntityQuery(ComponentType.ReadWrite<ModelColliderStepGroups>());
+        query.SetSingleton(groups);
     }
 
     [Test]
@@ -562,6 +981,54 @@ public sealed class HybridEntityPhysicsTests : PhysicsScene
         {
             Manager.DestroyEntity(platform);
             Simulate();
+        }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ANativeWheelUsesTheEntityCopyOfAModelCollider(bool ignored)
+    {
+        // The native platform is only a query proxy. Its entity copy stands 0.1 m lower.
+        var source = Box(new UnityEngine.Vector3(0f, -0.5f, 0f), new UnityEngine.Vector3(20f, 1f, 20f)).GetComponent<UnityEngine.BoxCollider>();
+        ulong sourceId = UnityEngine.EntityId.ToULong(source.GetEntityId());
+        Entity leaf = Manager.CreateEntity(typeof(ModelColliderBinding));
+        Manager.SetComponentData(leaf, new ModelColliderBinding { NativeId = sourceId, NativeQueryProxy = true });
+        using var sources = new NativeArray<ModelColliderSource>(new[]
+        {
+            new ModelColliderSource { ColliderId = sourceId, Leaf = leaf },
+        }, Allocator.TempJob);
+        using var ranges = new NativeArray<ModelColliderRange>(new[]
+        {
+            new ModelColliderRange { Count = 1, WorldFromBody = new RigidTransform(quaternion.identity, new float3(0f, -0.5f, 0f)) },
+        }, Allocator.TempJob);
+        using var baked = new NativeArray<ModelColliderBake>(1, Allocator.TempJob);
+        UnityEngine.Physics.SyncTransforms();
+        ModelColliderBaker.Schedule(sources, ranges, baked).Complete();
+        Assert.That(baked[0].Success, Is.True);
+        Entity platform = CreateStatic(new float3(0f, -0.6f, 0f), baked[0].Collider);
+        (UnityEngine.Rigidbody body, UnityEngine.WheelCollider wheel) = Unicycle();
+        try
+        {
+            if (ignored)
+            {
+                UnityEngine.Physics.IgnoreCollision(wheel, source);
+                Simulate(5);
+                Assert.That(wheel.isGrounded, Is.False);
+                return;
+            }
+
+            Simulate(200);
+
+            Assert.That(body.position.y, Is.EqualTo(0.75f).Within(0.02f));
+            Assert.That(wheel.GetGroundHit(out UnityEngine.WheelHit hit), Is.True);
+            Assert.That(hit.collider, Is.EqualTo(source));
+        }
+        finally
+        {
+            Manager.DestroyEntity(platform);
+            Manager.DestroyEntity(leaf);
+            Simulate();
+            baked[0].Collider.Dispose();
         }
     }
 

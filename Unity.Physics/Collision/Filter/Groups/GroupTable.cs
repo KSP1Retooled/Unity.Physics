@@ -110,6 +110,15 @@ namespace Unity.Physics.Collision.Filter.Groups
             return table->entries[slot].Record;
         }
 
+        internal static Shape* ShapeOfCollider(StoreGlobals* globals, ulong engineId)
+        {
+            GroupTable* table = IgnoreTable.GroupsOf(globals);
+            if (table == null || engineId == EmptyKey || !table->FindEntry(engineId, out uint slot))
+                return null;
+
+            return table->entries[slot].Shape;
+        }
+
         /// <summary>
         /// Enters a new shape in the map, and gives it the group record and crash speed of its collider if the game has
         /// already set them.

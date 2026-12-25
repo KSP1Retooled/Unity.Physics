@@ -428,7 +428,8 @@ namespace Unity.Physics.Collision.Colliders.Building
             }
         }
 
-        private static BlobAssetReference<Collider> Create(ShapeData* shape, float3 center, quaternion orientation)
+        internal static BlobAssetReference<Collider> Create(ShapeData* shape, float3 center, quaternion orientation,
+            bool copyMaterial = false)
         {
             // Permit queries on all layers. MaterialOf disables contacts for shapes that collide with nothing.
             CollisionFilter filter = new CollisionFilter
@@ -439,6 +440,12 @@ namespace Unity.Physics.Collision.Colliders.Building
             };
 
             Material material = MaterialOf(shape);
+            if (copyMaterial && shape->material != null)
+            {
+                material.Friction = shape->material->dynamicFriction;
+                material.Restitution = shape->material->bounciness;
+            }
+
             switch (shape->geometryType)
             {
                 case StoreConstants.GeometryBox:
